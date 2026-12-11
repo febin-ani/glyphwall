@@ -17,7 +17,7 @@ jobs:
   windows-msvc:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: |
           cmake -S . -B build -A x64
@@ -38,7 +38,7 @@ jobs:
   linux-mingw:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install MinGW-w64
         run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix ninja-build
       - name: Cross-compile
