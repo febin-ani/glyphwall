@@ -33,4 +33,7 @@ class Value {
 // On failure returns false and sets `error` to a message with the line number.
 bool Parse(const std::string& text, Value* out, std::string* error);
 
+// A JSON string literal for UTF-8 `text`, with quotes and control characters escaped.
+std::string Quote(const std::string& text);
+
 }  // namespace glyphwall::json

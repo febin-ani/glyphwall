@@ -14,14 +14,15 @@
 #include "power_monitor.h"
 #include "preset.h"
 #include "renderer.h"
+#include "settings_window.h"
 #include "tray.h"
 #include "video_source.h"
 
 namespace glyphwall {
 
-class App {
+class App : private SettingsHost {
  public:
-  bool Init(HINSTANCE instance);
+  bool Init(HINSTANCE instance, bool openSettings = false);
   int Run();
 
  private:
@@ -95,6 +96,15 @@ class App {
 
   double Now() const;
 
+  // SettingsHost
+  std::vector<std::wstring> SettingsPresetFiles() override;
+  std::vector<std::wstring> SettingsMonitorLabels() override;
+  std::wstring SettingsPresetFileFor(int monitor) override;
+  void SettingsChoosePreset(int monitor, const std::wstring& file) override;
+  void SettingsPreview(const std::wstring& file, const Preset& preset) override;
+  void SettingsRevert(const std::wstring& file) override;
+  void SettingsSaved(const std::wstring& file) override;
+
   HINSTANCE instance_ = nullptr;
   HWND control_ = nullptr;
   HWND render_ = nullptr;
@@ -104,6 +114,7 @@ class App {
   DesktopHost host_;
   Renderer renderer_;
   Tray tray_;
+  SettingsWindow settings_;
   PowerMonitor power_;
   PowerState powerState_;
 

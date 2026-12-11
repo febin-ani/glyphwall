@@ -8,6 +8,9 @@
 namespace glyphwall {
 
 constexpr UINT kTrayMessage = WM_APP + 1;
+// Sent to the running instance by `glyphwall.exe --settings`.
+constexpr UINT kOpenSettingsMessage = WM_APP + 2;
+constexpr wchar_t kControlClass[] = L"Glyphwall.Control";
 
 enum TrayCommand : UINT {
   kCmdPause = 100,
@@ -18,6 +21,7 @@ enum TrayCommand : UINT {
   kCmdStartup,
   kCmdOpenLog,
   kCmdQuit,
+  kCmdSettings,
   kCmdPresetFirst = 1000,         // + preset index: that preset on every monitor
   kCmdMonitorPresetFirst = 2000,  // + monitor * kMaxMenuPresets + preset index: that preset on one monitor
 };

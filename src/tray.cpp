@@ -56,6 +56,9 @@ UINT Tray::ShowMenu(const TrayMenuState& state) {
   bool several = state.monitors.size() > 1;
 
   HMENU menu = CreatePopupMenu();
+  AppendMenuW(menu, MF_STRING, kCmdSettings, L"Settings...");
+  SetMenuDefaultItem(menu, kCmdSettings, FALSE);
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kCmdPause, state.paused ? L"Resume\tWin+Alt+W" : L"Pause\tWin+Alt+W");
   AppendMenuW(menu, MF_STRING, kCmdNextPreset, L"Next preset");
   AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(presets),

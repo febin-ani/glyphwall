@@ -23,7 +23,6 @@ namespace glyphwall {
 
 namespace {
 
-constexpr wchar_t kControlClass[] = L"Glyphwall.Control";
 constexpr wchar_t kRenderClass[] = L"Glyphwall.Render";
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kRunValue[] = L"Glyphwall";
@@ -126,7 +125,7 @@ void OpenWithNotepad(const std::wstring& path) {
 
 // ------------------------------------------------------------------ setup
 
-bool App::Init(HINSTANCE instance) {
+bool App::Init(HINSTANCE instance, bool openSettings) {
   instance_ = instance;
   QueryPerformanceFrequency(&frequency_);
   QueryPerformanceCounter(&start_);
@@ -160,6 +159,7 @@ bool App::Init(HINSTANCE instance) {
   LoadState();
   RefreshPresetList();
   AttachToDesktop();  // builds the surfaces and loads their presets
+  if (openSettings) PostMessageW(control_, kOpenSettingsMessage, 0, 0);
   return true;
 }
 
@@ -258,6 +258,7 @@ void App::BuildSurfaces() {
   for (const Surface& s : surfaces_) summary += L"; " + s.device + L" " + FromUtf8(s.preset.name);
   Log(summary);
   UpdateTooltip();
+  settings_.Refresh();
 }
 
 void App::SeedPresets() {
@@ -360,6 +361,7 @@ void App::ChoosePresetForAll(const std::wstring& file) {
   SaveState();
   UpdateTooltip();
   Log(L"Preset for all monitors: " + file);
+  settings_.Refresh();
 }
 
 void App::ChoosePresetForMonitor(int index, const std::wstring& file) {
@@ -369,6 +371,68 @@ void App::ChoosePresetForMonitor(int index, const std::wstring& file) {
   SaveState();
   UpdateTooltip();
   Log(L"Preset for " + surfaces_[index].device + L": " + file);
+  settings_.Refresh();
+}
+
+// ------------------------------------------------------------------ settings window
+
+std::vector<std::wstring> App::SettingsPresetFiles() {
+  RefreshPresetList();
+  return presetFiles_;
+}
+
+std::vector<std::wstring> App::SettingsMonitorLabels() {
+  std::vector<std::wstring> labels;
+  for (const Surface& s : surfaces_) labels.push_back(s.label);
+  return labels;
+}
+
+std::wstring App::SettingsPresetFileFor(int monitor) {
+  if (monitor < 0 || monitor >= static_cast<int>(surfaces_.size())) return std::wstring();
+  return surfaces_[monitor].presetFile;
+}
+
+void App::SettingsChoosePreset(int monitor, const std::wstring& file) {
+  if (surfaces_.size() <= 1) ChoosePresetForAll(file);
+  else ChoosePresetForMonitor(monitor, file);
+}
+
+void App::SettingsPreview(const std::wstring& file, const Preset& preset) {
+  for (size_t i = 0; i < surfaces_.size(); ++i) {
+    Surface& s = surfaces_[i];
+    if (_wcsicmp(s.presetFile.c_str(), file.c_str()) != 0) continue;
+    Preset old = s.preset;
+    s.preset = preset;
+    // Only redo the costly parts that changed: media, the glyph atlas, the simulations.
+    int index = static_cast<int>(i);
+    if (old.sourceType != preset.sourceType || old.imagePath != preset.imagePath) {
+      LoadSurfaceResources(index);
+      continue;
+    }
+    if (old.font != preset.font || old.charset != preset.charset || old.cellSize != preset.cellSize) {
+      RebuildAtlas(index);
+    }
+    if (old.scene != preset.scene || old.effect != preset.effect) renderer_.ResetSimulations(index);
+  }
+  UpdateTooltip();
+}
+
+void App::SettingsRevert(const std::wstring& file) {
+  for (size_t i = 0; i < surfaces_.size(); ++i) {
+    if (_wcsicmp(surfaces_[i].presetFile.c_str(), file.c_str()) == 0) {
+      ApplyPresetFile(static_cast<int>(i), surfaces_[i].presetFile);
+    }
+  }
+  UpdateTooltip();
+}
+
+void App::SettingsSaved(const std::wstring& file) {
+  RefreshPresetList();
+  // The surfaces already show what was written; don't let hot reload load it again.
+  for (Surface& s : surfaces_) {
+    if (_wcsicmp(s.presetFile.c_str(), file.c_str()) == 0) s.presetMtime = LastWriteTime(PresetDir() + L"\\" + file);
+  }
+  Log(L"Saved preset " + file);
 }
 
 int App::SurfaceAt(POINT p) const {
@@ -442,6 +506,7 @@ int App::Run() {
         running_ = false;
         break;
       }
+      if (settings_.PreTranslate(&msg)) continue;
       TranslateMessage(&msg);
       DispatchMessageW(&msg);
     }
@@ -488,6 +553,7 @@ void App::Housekeeping(double now) {
     if (s.presetFile.empty()) continue;
     if (LastWriteTime(PresetDir() + L"\\" + s.presetFile) != s.presetMtime) {
       ApplyPresetFile(static_cast<int>(i), s.presetFile);
+      settings_.Refresh();
     }
   }
   if (LastWriteTime(shaderPath_) != shaderMtime_) ReloadShaders();
@@ -745,6 +811,12 @@ void App::OnTrayCommand(UINT cmd) {
       }
       break;
     }
+    case kCmdSettings: {
+      POINT cursor{};
+      GetCursorPos(&cursor);
+      settings_.Open(instance_, this, std::max(0, SurfaceAt(cursor)));
+      break;
+    }
     case kCmdOpenPresets:
       ShellExecuteW(nullptr, L"open", PresetDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       break;
@@ -770,6 +842,7 @@ void App::OnTrayCommand(UINT cmd) {
 
 void App::Shutdown() {
   Log(L"Shutting down");
+  settings_.Destroy();
   tray_.Remove();
   DestroyRenderWindow();
   surfaces_.clear();  // stops video threads
@@ -806,6 +879,9 @@ LRESULT App::HandleControl(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_INPUT:
       OnRawInput(reinterpret_cast<HRAWINPUT>(lp));
       break;  // DefWindowProc must still run for WM_INPUT
+    case kOpenSettingsMessage:
+      OnTrayCommand(kCmdSettings);
+      return 0;
     case WM_HOTKEY:
       if (wp == kHotkeyPause) OnTrayCommand(kCmdPause);
       return 0;

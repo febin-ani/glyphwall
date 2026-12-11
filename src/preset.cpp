@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
 
 #include "json.h"
 
@@ -23,7 +25,110 @@ void ReadColor(const json::Value& v, Rgb* out) {
   if (v.type == json::Value::Type::String && ParseHexColor(v.string, &parsed)) *out = parsed;
 }
 
+// Shortest tidy form: up to four decimals, no trailing zeros.
+std::string Number(double value) {
+  char buffer[48];
+  std::snprintf(buffer, sizeof(buffer), "%.4f", value);
+  std::string text = buffer;
+  while (!text.empty() && text.back() == '0') text.pop_back();
+  if (!text.empty() && text.back() == '.') text.pop_back();
+  if (text == "-0") text = "0";
+  return text;
+}
+
+// Writes one section as an indented object.
+class Section {
+ public:
+  explicit Section(std::string* out) : out_(out) {}
+  Section& Add(const char* key, const std::string& rawValue) {
+    *out_ += first_ ? "\n" : ",\n";
+    *out_ += "    " + json::Quote(key) + ": " + rawValue;
+    first_ = false;
+    return *this;
+  }
+  Section& Text(const char* key, const std::string& value) { return Add(key, json::Quote(value)); }
+  Section& Num(const char* key, double value) { return Add(key, Number(value)); }
+  Section& Bool(const char* key, bool value) { return Add(key, value ? "true" : "false"); }
+
+ private:
+  std::string* out_;
+  bool first_ = true;
+};
+
 }  // namespace
+
+std::string HexColor(const Rgb& color) {
+  auto byte = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+  char buffer[8];
+  std::snprintf(buffer, sizeof(buffer), "#%02x%02x%02x", byte(color.r), byte(color.g), byte(color.b));
+  return buffer;
+}
+
+std::string SerializePreset(const Preset& p) {
+  static const char* kSources[] = {"procedural", "image", "video"};
+  static const char* kScenes[] = {"flow", "plasma", "rain", "life"};
+  static const char* kEffects[] = {"ascii", "dither", "halftone"};
+  static const char* kPatterns[] = {"bayer", "blue-noise"};
+  static const char* kModes[] = {"none", "repel", "attract", "vortex"};
+
+  std::string out = "// Saved by Glyphwall settings.\n{\n";
+  out += "  \"version\": " + std::to_string(Preset::kVersion) + ",\n";
+  out += "  \"name\": " + json::Quote(p.name) + ",\n";
+
+  auto section = [&out](const char* name, auto fill) {
+    out += "  " + json::Quote(name) + ": {";
+    Section s(&out);
+    fill(s);
+    out += "\n  },\n";
+  };
+  section("source", [&](Section& s) {
+    s.Text("type", kSources[static_cast<int>(p.sourceType)]).Text("scene", kScenes[static_cast<int>(p.scene)]);
+    if (!p.imagePath.empty()) s.Text("path", p.imagePath);
+    s.Num("speed", p.speed);
+  });
+  section("effect", [&](Section& s) {
+    s.Text("type", kEffects[static_cast<int>(p.effect)])
+        .Text("charset", p.charset)
+        .Text("font", p.font)
+        .Num("cellSize", p.cellSize)
+        .Num("pixelScale", p.pixelScale)
+        .Text("pattern", kPatterns[static_cast<int>(p.ditherPattern)])
+        .Num("dotSize", p.dotSize)
+        .Num("angle", p.angle);
+  });
+  section("adjust", [&](Section& s) {
+    s.Num("brightness", p.brightness).Num("contrast", p.contrast).Num("gamma", p.gamma).Bool("invert", p.invert);
+  });
+  section("color", [&](Section& s) {
+    s.Text("mode", p.colorMode == ColorMode::Source ? "source" : "mono")
+        .Text("foreground", HexColor(p.foreground))
+        .Text("background", HexColor(p.background));
+  });
+  section("post", [&](Section& s) {
+    s.Num("grain", p.grain)
+        .Num("scanlines", p.scanlines)
+        .Num("vignette", p.vignette)
+        .Num("bloom", p.bloom)
+        .Num("bloomThreshold", p.bloomThreshold)
+        .Num("curvature", p.curvature)
+        .Num("chromatic", p.chromatic)
+        .Num("mask", p.mask);
+  });
+  section("mouse", [&](Section& s) {
+    s.Text("mode", kModes[static_cast<int>(p.mouseMode)])
+        .Num("radius", p.mouseRadius)
+        .Num("strength", p.mouseStrength)
+        .Bool("ripples", p.ripples)
+        .Num("rippleSpeed", p.rippleSpeed)
+        .Num("spotlight", p.spotlight)
+        .Num("glow", p.glow)
+        .Num("trail", p.trail)
+        .Num("trailDecay", p.trailDecay);
+  });
+  out += "  \"fps\": " + std::to_string(p.fps) + ",\n";
+  out += "  \"idleFps\": " + std::to_string(p.idleFps) + "\n}\n";
+  return out;
+}
 
 bool ParseHexColor(const std::string& text, Rgb* out) {
   std::string hex = text;
