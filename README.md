@@ -3,6 +3,8 @@
 A free, open-source live wallpaper for Windows 10 and 11 that renders your desktop background as real-time
 ASCII art, ordered dither and film grain on the GPU, and reacts to your mouse.
 
+![Phosphor, Amber rain, Newsprint dither and Spectrum blocks presets, each reacting to the cursor and a click ripple](docs/screenshots.png)
+
 > **Status: pre-alpha (v0.1).** The engine builds and its shader has been checked in a browser port, but it has
 > not yet been run on real Windows hardware. Expect rough edges, especially desktop embedding on Windows 11 24H2.
 > See [Testing status](#testing-status).
