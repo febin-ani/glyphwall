@@ -17,6 +17,7 @@ using std::min;
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cwchar>
 
@@ -50,22 +51,57 @@ constexpr int kValueW = 58;
 constexpr int kFooterH = 72;
 constexpr int kFooterY = kClientH - kFooterH;
 
-// Colours: a dark, quiet frame so the wallpaper's own colours stay the loudest thing on screen.
-constexpr COLORREF kSidebar = RGB(13, 15, 17);
-constexpr COLORREF kContent = RGB(20, 22, 25);
-constexpr COLORREF kCard = RGB(27, 30, 34);
-constexpr COLORREF kCardEdge = RGB(37, 41, 47);
-constexpr COLORREF kInput = RGB(35, 39, 45);
-constexpr COLORREF kInputEdge = RGB(52, 58, 66);
-constexpr COLORREF kText = RGB(232, 234, 237);
-constexpr COLORREF kTextDim = RGB(150, 156, 164);
-constexpr COLORREF kTextFaint = RGB(88, 94, 102);
-constexpr COLORREF kAccent = RGB(62, 229, 138);
-constexpr COLORREF kAccentDim = RGB(36, 112, 72);
-constexpr COLORREF kOnAccent = RGB(5, 22, 12);
-constexpr COLORREF kTrack = RGB(48, 53, 61);
-constexpr COLORREF kNavHover = RGB(24, 27, 31);
-constexpr COLORREF kNavSelected = RGB(25, 38, 31);
+// Colours: black, white and greys only, so the wallpaper's own colours are the only colour on screen.
+// The surface colours change with glass mode, so they are variables; SetPalette picks them.
+COLORREF kSidebar, kContent, kCard, kCardEdge, kInput, kInputEdge, kTrack, kNavHover, kNavSelected;
+constexpr COLORREF kText = RGB(236, 236, 236);
+constexpr COLORREF kTextDim = RGB(152, 152, 152);
+constexpr COLORREF kTextFaint = RGB(92, 92, 92);
+constexpr COLORREF kAccent = RGB(245, 245, 245);    // highlights: white
+constexpr COLORREF kAccentDim = RGB(112, 112, 112);
+constexpr COLORREF kOnAccent = RGB(10, 10, 10);
+constexpr COLORREF kSliderFill = RGB(168, 168, 168);  // grey, so the white knob stands out against it
+
+// Glass mode: the window sits on a frosted (acrylic) backdrop. Everything the window paints is then added on
+// top of the backdrop (see ClearAlpha), so black shows pure glass and greys show as lighter panes of it.
+bool g_glass = false;
+
+void SetPalette(bool glass) {
+  auto grey = [](int v) { return RGB(v, v, v); };
+  kSidebar = grey(glass ? 0 : 10);
+  kContent = grey(glass ? 6 : 16);
+  kCard = grey(glass ? 16 : 23);
+  kCardEdge = grey(glass ? 40 : 38);
+  kInput = grey(glass ? 26 : 31);
+  kInputEdge = grey(glass ? 62 : 56);
+  kTrack = grey(glass ? 64 : 50);
+  kNavHover = grey(glass ? 14 : 22);
+  kNavSelected = grey(glass ? 34 : 32);
+}
+
+// A 32-bit top-down buffer to paint into, so its alpha can be fixed before it is copied to the screen.
+HBITMAP CreateBuffer(int w, int h, uint32_t** bits) {
+  BITMAPINFO info{};
+  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  info.bmiHeader.biWidth = std::max(1, w);
+  info.bmiHeader.biHeight = -std::max(1, h);
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  info.bmiHeader.biCompression = BI_RGB;
+  void* data = nullptr;
+  HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &data, nullptr, 0);
+  *bits = static_cast<uint32_t*>(data);
+  return bitmap;
+}
+
+// GDI leaves alpha at 0 and GDI+ sets it to 255. On glass, DWM adds a pixel with alpha 0 on top of the backdrop
+// but covers the backdrop with one at 255, so a mix of the two shows as patches. Clearing alpha everywhere makes
+// every painted pixel blend the same way as the plain GDI controls (labels, edits) do.
+void ClearAlpha(uint32_t* bits, int w, int h) {
+  if (!g_glass || !bits) return;
+  GdiFlush();
+  for (size_t i = 0, n = static_cast<size_t>(std::max(1, w)) * std::max(1, h); i < n; ++i) bits[i] &= 0x00FFFFFFu;
+}
 
 enum : int {
   kIdMonitor = 100,
@@ -74,6 +110,7 @@ enum : int {
   kIdSave = 110,
   kIdSaveAs,
   kIdRevert,
+  kIdGlass,
   kIdFieldFirst = 1000,  // + field index: the field's control
   kIdExtraFirst = 2000,  // + field index: its Browse button
 };
@@ -518,24 +555,21 @@ void SettingsWindow::Open(HINSTANCE instance, SettingsHost* host, int monitor) {
   int x = (mi.rcWork.left + mi.rcWork.right - w) / 2, y = (mi.rcWork.top + mi.rcWork.bottom - h) / 2;
   y = std::max(y, static_cast<int>(mi.rcWork.top));
 
+  SetPalette(g_glass);  // SetGlass below settles it once the window exists
   monitor_ = monitor;
   hwnd_ = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_CONTROLPARENT, kClass, L"Glyphwall", style, x, y, w, h, nullptr,
                           nullptr, instance, this);
   if (!hwnd_) return;
-  // A dark title bar to match (Windows 10 20H1 and later), tinted to the sidebar on Windows 11.
+  // A dark title bar to match (Windows 10 20H1 and later).
   BOOL dark = TRUE;
   DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-  COLORREF caption = kSidebar, captionText = kText;
-  DwmSetWindowAttribute(hwnd_, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
+  COLORREF captionText = kText;
   DwmSetWindowAttribute(hwnd_, 36 /* DWMWA_TEXT_COLOR */, &captionText, sizeof(captionText));
 
-  sidebarBrush_ = CreateSolidBrush(kSidebar);
-  contentBrush_ = CreateSolidBrush(kContent);
-  cardBrush_ = CreateSolidBrush(kCard);
-  inputBrush_ = CreateSolidBrush(kInput);
   dpi_ = GetDpiForWindow(hwnd_);
   BuildFields();
   CreateControls();
+  SetGlass(host_->SettingsGlass());  // also makes the brushes
   Layout();
   FillHeader();
   Load(host_->SettingsPresetFileFor(monitor_));
@@ -593,7 +627,8 @@ LRESULT CALLBACK SettingsWindow::ComboProc(HWND hwnd, UINT msg, WPARAM wp, LPARA
       RECT r;
       GetClientRect(hwnd, &r);
       HDC dc = CreateCompatibleDC(target);
-      HBITMAP bitmap = CreateCompatibleBitmap(target, r.right, r.bottom);
+      uint32_t* bits = nullptr;
+      HBITMAP bitmap = CreateBuffer(r.right, r.bottom, &bits);
       HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
       HBRUSH back = CreateSolidBrush(static_cast<COLORREF>(data));
       FillRect(dc, &r, back);
@@ -640,6 +675,7 @@ LRESULT CALLBACK SettingsWindow::ComboProc(HWND hwnd, UINT msg, WPARAM wp, LPARA
         Gdiplus::Pen pen(ToGdi(kAccent, 200), 1.5f);
         g.DrawPath(&pen, &path);
       }
+      ClearAlpha(bits, r.right, r.bottom);
       BitBlt(target, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
       SelectObject(dc, oldBitmap);
       DeleteObject(bitmap);
@@ -733,6 +769,7 @@ void SettingsWindow::CreateControls() {
       case Kind::Slider: {
         f.control = Add(TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_HORZ | TBS_NOTICKS | TBS_BOTH, kControlX - 6, y + 6,
                         controlW - kValueW - 2, 28, id);
+        SetWindowSubclass(f.control, SliderProc, 3, reinterpret_cast<DWORD_PTR>(this));
         int steps = static_cast<int>(std::lround((f.max - f.min) / f.step));
         SendMessageW(f.control, TBM_SETRANGEMIN, FALSE, 0);
         SendMessageW(f.control, TBM_SETRANGEMAX, FALSE, steps);
@@ -775,10 +812,52 @@ void SettingsWindow::CreateControls() {
   SetButtonStyle(revert, ButtonStyle::Ghost);
   SetButtonStyle(saveAs, ButtonStyle::Secondary);
   SetButtonStyle(save, ButtonStyle::Primary);
+  glassToggle_ = Add(WC_BUTTONW, L"Glass", tab | BS_OWNERDRAW, kSidebarW - kSidePad - 40, kClientH - 38, 40, 24, kIdGlass);
+  SetButtonStyle(glassToggle_, ButtonStyle::Ghost);
   StyleCombo(presetCombo_, kSidebar);
   StyleCombo(monitorCombo_, kSidebar);
   ApplyTheme(nameEdit_);
   defaultStatus_ = kDefaultStatus;
+}
+
+void SettingsWindow::PlaceGlassToggle(bool multi) {
+  for (Placed& p : placed_) {
+    if (p.hwnd != glassToggle_) continue;
+    int top = multi ? kClientH - 119 : kClientH - 38;
+    p.logical = RECT{p.logical.left, top, p.logical.right, top + 24};
+    MoveWindow(p.hwnd, S(p.logical.left), S(top), S(p.logical.right - p.logical.left), S(24), TRUE);
+  }
+}
+
+void SettingsWindow::SetGlass(bool on) {
+  // Windows 11 22H2 and later draw a system backdrop behind the window; earlier versions refuse the attribute.
+  int backdrop = on ? 3 /* DWMSBT_TRANSIENTWINDOW: acrylic */ : 1 /* DWMSBT_NONE */;
+  HRESULT hr = DwmSetWindowAttribute(hwnd_, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &backdrop, sizeof(backdrop));
+  if (on && FAILED(hr)) {
+    on = false;
+    EnableWindow(glassToggle_, FALSE);
+    SetStatus(L"Glass needs Windows 11 (22H2 or later).");
+  }
+  MARGINS margins{on ? -1 : 0, on ? -1 : 0, on ? -1 : 0, on ? -1 : 0};
+  DwmExtendFrameIntoClientArea(hwnd_, &margins);
+  g_glass = on;
+  SetPalette(on);
+  COLORREF caption = on ? 0xFFFFFFFF /* DWMWA_COLOR_DEFAULT: let the backdrop show */ : kSidebar;
+  DwmSetWindowAttribute(hwnd_, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
+
+  for (HBRUSH* b : {&sidebarBrush_, &contentBrush_, &cardBrush_, &inputBrush_}) {
+    if (*b) DeleteObject(*b);
+  }
+  sidebarBrush_ = CreateSolidBrush(kSidebar);
+  contentBrush_ = CreateSolidBrush(kContent);
+  cardBrush_ = CreateSolidBrush(kCard);
+  inputBrush_ = CreateSolidBrush(kInput);
+  StyleCombo(presetCombo_, kSidebar);
+  StyleCombo(monitorCombo_, kSidebar);
+  for (const Field& f : fields_) {
+    if (f.kind == Kind::Combo) StyleCombo(f.control, kCard);
+  }
+  RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
 void SettingsWindow::Layout() {
@@ -845,7 +924,8 @@ void SettingsWindow::Paint(HDC target) {
   RECT client;
   GetClientRect(hwnd_, &client);
   HDC dc = CreateCompatibleDC(target);
-  HBITMAP bitmap = CreateCompatibleBitmap(target, client.right, client.bottom);
+  uint32_t* bits = nullptr;
+  HBITMAP bitmap = CreateBuffer(client.right, client.bottom, &bits);
   HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
 
   RECT side{0, 0, S(kSidebarW), client.bottom};
@@ -926,9 +1006,12 @@ void SettingsWindow::Paint(HDC target) {
   wchar_t version[64];
   std::swprintf(version, std::size(version), L"Version %hs", GLYPHWALL_VERSION);
   bool multi = (GetWindowLongPtrW(monitorCombo_, GWL_STYLE) & WS_VISIBLE) != 0;
-  DrawTextIn(dc, smallFont_, kTextFaint, version,
-             RECT{S(kSidePad), S(multi ? kClientH - 116 : kClientH - 36), side.right, S(multi ? kClientH - 98 : kClientH - 16)},
-             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+  RECT versionRow{S(kSidePad), S(multi ? kClientH - 116 : kClientH - 36), S(kSidebarW - kSidePad),
+                  S(multi ? kClientH - 98 : kClientH - 16)};
+  DrawTextIn(dc, smallFont_, kTextFaint, version, versionRow, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+  RECT glassLabel = versionRow;
+  glassLabel.right -= S(48);
+  DrawTextIn(dc, smallFont_, kTextDim, L"Glass", glassLabel, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
   DrawTextIn(dc, titleFont_, kText, kPages[page_].name, RECT{S(kContentX), S(kTitleY), S(kContentR), S(kTitleY + 34)},
              DT_LEFT | DT_SINGLELINE | DT_VCENTER);
   DrawTextIn(dc, font_, kTextDim, kPages[page_].blurb, RECT{S(kContentX), S(kTitleY + 38), S(kContentR), S(kTitleY + 62)},
@@ -943,6 +1026,7 @@ void SettingsWindow::Paint(HDC target) {
     DrawTextIn(dc, smallFont_, kAccent, L"Unsaved", pill, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
   }
 
+  ClearAlpha(bits, client.right, client.bottom);
   BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
   SelectObject(dc, oldBitmap);
   DeleteObject(bitmap);
@@ -962,7 +1046,8 @@ void SettingsWindow::DrawButton(const DRAWITEMSTRUCT* draw) {
   if (inParent.top >= S(kFooterY)) back = kContent;
 
   HDC dc = CreateCompatibleDC(draw->hDC);
-  HBITMAP bitmap = CreateCompatibleBitmap(draw->hDC, r.right, r.bottom);
+  uint32_t* bits = nullptr;
+  HBITMAP bitmap = CreateBuffer(r.right, r.bottom, &bits);
   HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
   HBRUSH backBrush = CreateSolidBrush(back);
   FillRect(dc, &r, backBrush);
@@ -971,7 +1056,7 @@ void SettingsWindow::DrawButton(const DRAWITEMSTRUCT* draw) {
   COLORREF fill, edge = CLR_INVALID, text;
   switch (style) {
     case ButtonStyle::Primary:
-      fill = pressed ? Mix(kAccent, RGB(0, 0, 0), 0.15f) : (hover ? Mix(kAccent, RGB(255, 255, 255), 0.15f) : kAccent);
+      fill = pressed ? Mix(kAccent, RGB(0, 0, 0), 0.25f) : (hover ? Mix(kAccent, RGB(0, 0, 0), 0.1f) : kAccent);
       text = kOnAccent;
       break;
     case ButtonStyle::Secondary:
@@ -1006,21 +1091,22 @@ void SettingsWindow::DrawButton(const DRAWITEMSTRUCT* draw) {
   GetWindowTextW(draw->hwndItem, label, 64);
   DrawTextIn(dc, style == ButtonStyle::Primary ? navFont_ : font_, text, label, r,
              DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+  ClearAlpha(bits, r.right, r.bottom);
   BitBlt(draw->hDC, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
   SelectObject(dc, oldBitmap);
   DeleteObject(bitmap);
   DeleteDC(dc);
 }
 
-void SettingsWindow::DrawToggle(const DRAWITEMSTRUCT* draw, const Field& f) {
+void SettingsWindow::DrawToggle(const DRAWITEMSTRUCT* draw, bool checked, HBRUSH back) {
   RECT r = draw->rcItem;
-  bool checked = f.get(edit_) > 0.5f;
   bool hover = GetPropW(draw->hwndItem, kHoverProp) != nullptr;
   bool disabled = (draw->itemState & ODS_DISABLED) != 0;
   HDC dc = CreateCompatibleDC(draw->hDC);
-  HBITMAP bitmap = CreateCompatibleBitmap(draw->hDC, r.right, r.bottom);
+  uint32_t* bits = nullptr;
+  HBITMAP bitmap = CreateBuffer(r.right, r.bottom, &bits);
   HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
-  FillRect(dc, &r, cardBrush_);
+  FillRect(dc, &r, back);
   {
     Gdiplus::Graphics g(dc);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -1041,61 +1127,97 @@ void SettingsWindow::DrawToggle(const DRAWITEMSTRUCT* draw, const Field& f) {
       g.DrawPath(&pen, &path);
     }
   }
+  ClearAlpha(bits, r.right, r.bottom);
   BitBlt(draw->hDC, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
   SelectObject(dc, oldBitmap);
   DeleteObject(bitmap);
   DeleteDC(dc);
 }
 
-LRESULT SettingsWindow::DrawSlider(NMCUSTOMDRAW* draw) {
-  switch (draw->dwDrawStage) {
-    case CDDS_PREPAINT:
-      return CDRF_NOTIFYITEMDRAW;
-    case CDDS_ITEMPREPAINT: {
-      bool enabled = IsWindowEnabled(draw->hdr.hwndFrom) != FALSE;
-      if (draw->dwItemSpec == TBCD_TICS) return CDRF_SKIPDEFAULT;
-      RECT client;
-      GetClientRect(draw->hdr.hwndFrom, &client);
-      RECT thumb{};
-      SendMessageW(draw->hdr.hwndFrom, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
-      float cy = (client.top + client.bottom) / 2.0f;
-      float cx = (thumb.left + thumb.right) / 2.0f;
-      Gdiplus::Graphics g(draw->hdc);
-      g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-      if (draw->dwItemSpec == TBCD_CHANNEL) {
-        RECT channel = draw->rc;
-        float h = static_cast<float>(S(4));
-        float left = static_cast<float>(channel.left), right = static_cast<float>(channel.right);
-        Gdiplus::GraphicsPath track;
-        RoundedPath(&track, left, cy - h / 2, right - left, h, h / 2);
-        Gdiplus::SolidBrush trackBrush(ToGdi(kTrack));
-        g.FillPath(&trackBrush, &track);
-        if (cx > left) {
-          Gdiplus::GraphicsPath fill;
-          RoundedPath(&fill, left, cy - h / 2, cx - left, h, h / 2);
-          Gdiplus::SolidBrush fillBrush(ToGdi(enabled ? kAccent : kAccentDim));
-          g.FillPath(&fillBrush, &fill);
-        }
-        return CDRF_SKIPDEFAULT;
+// Sliders are painted here, in full, in place of the trackbar's own WM_PAINT. The themed trackbar asks the parent
+// for its background (which this window ignores, so old knobs stayed behind) and, on glass, paints through its own
+// opaque buffer; painting the whole control ourselves, into a buffer that ClearAlpha fixes, avoids both.
+void SettingsWindow::PaintSlider(HWND hwnd, HDC target) {
+  bool enabled = IsWindowEnabled(hwnd) != FALSE;
+  RECT client;
+  GetClientRect(hwnd, &client);
+  RECT thumb{}, channel{};
+  SendMessageW(hwnd, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
+  SendMessageW(hwnd, TBM_GETCHANNELRECT, 0, reinterpret_cast<LPARAM>(&channel));
+  POINT cursor;
+  GetCursorPos(&cursor);
+  ScreenToClient(hwnd, &cursor);
+  bool hot = GetCapture() == hwnd || PtInRect(&thumb, cursor);
+  int w = client.right, h = client.bottom;
+  HDC dc = CreateCompatibleDC(target);
+  uint32_t* bits = nullptr;
+  HBITMAP bitmap = CreateBuffer(w, h, &bits);
+  HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
+  FillRect(dc, &client, cardBrush_);
+  {
+    Gdiplus::Graphics g(dc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    float cy = h / 2.0f;
+    float cx = (thumb.left + thumb.right) / 2.0f;
+    float th = static_cast<float>(S(4));
+    float left = static_cast<float>(channel.left), right = static_cast<float>(channel.right);
+    Gdiplus::GraphicsPath track;
+    RoundedPath(&track, left, cy - th / 2, right - left, th, th / 2);
+    Gdiplus::SolidBrush trackBrush(ToGdi(kTrack));
+    g.FillPath(&trackBrush, &track);
+    if (cx > left) {
+      Gdiplus::GraphicsPath fill;
+      RoundedPath(&fill, left, cy - th / 2, cx - left, th, th / 2);
+      Gdiplus::SolidBrush fillBrush(ToGdi(enabled ? kSliderFill : kAccentDim));
+      g.FillPath(&fillBrush, &fill);
+    }
+    // No glow on hover: it was wider than the control and got cut off. The knob just grows a little.
+    float d = static_cast<float>(S(enabled && hot ? 16 : 14));
+    Gdiplus::SolidBrush knob(ToGdi(enabled ? kText : kTextFaint));
+    g.FillEllipse(&knob, cx - d / 2, cy - d / 2, d, d);
+    if (GetFocus() == hwnd) {
+      Gdiplus::Pen ring(ToGdi(kTextDim), 2.0f);
+      g.DrawEllipse(&ring, cx - d / 2 - 2, cy - d / 2 - 2, d + 4, d + 4);
+    }
+  }
+  ClearAlpha(bits, w, h);
+  BitBlt(target, 0, 0, w, h, dc, 0, 0, SRCCOPY);
+  SelectObject(dc, oldBitmap);
+  DeleteObject(bitmap);
+  DeleteDC(dc);
+}
+
+LRESULT CALLBACK SettingsWindow::SliderProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR data) {
+  auto* self = reinterpret_cast<SettingsWindow*>(data);
+  switch (msg) {
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_PAINT:
+    case WM_PRINTCLIENT: {
+      PAINTSTRUCT ps{};
+      HDC dc = msg == WM_PAINT ? BeginPaint(hwnd, &ps) : reinterpret_cast<HDC>(wp);
+      self->PaintSlider(hwnd, dc);
+      if (msg == WM_PAINT) EndPaint(hwnd, &ps);
+      return 0;
+    }
+    case WM_MOUSEMOVE:
+    case WM_MOUSELEAVE:
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_ENABLE: {
+      // The knob's size and ring depend on hover and focus: repaint it all when they may have changed.
+      LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+      if (msg == WM_MOUSEMOVE) {
+        TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+        TrackMouseEvent(&tme);
       }
-      if (draw->dwItemSpec == TBCD_THUMB) {
-        bool hot = (draw->uItemState & (CDIS_HOT | CDIS_SELECTED)) != 0;
-        float d = static_cast<float>(S(hot ? 16 : 14));
-        Gdiplus::SolidBrush halo(ToGdi(kAccent, enabled && hot ? 50 : 0));
-        if (enabled && hot) g.FillEllipse(&halo, cx - d, cy - d, 2 * d, 2 * d);
-        Gdiplus::SolidBrush knob(ToGdi(enabled ? kText : kTextFaint));
-        g.FillEllipse(&knob, cx - d / 2, cy - d / 2, d, d);
-        if (GetFocus() == draw->hdr.hwndFrom) {
-          Gdiplus::Pen ring(ToGdi(kAccent), 2.0f);
-          g.DrawEllipse(&ring, cx - d / 2 - 2, cy - d / 2 - 2, d + 4, d + 4);
-        }
-        return CDRF_SKIPDEFAULT;
-      }
-      return CDRF_DODEFAULT;
+      InvalidateRect(hwnd, nullptr, FALSE);
+      return result;
     }
     default:
-      return CDRF_DODEFAULT;
+      break;
   }
+  return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
 // ------------------------------------------------------------------ data
@@ -1113,6 +1235,7 @@ void SettingsWindow::FillHeader() {
   if (shown != multi) {
     ShowWindow(monitorCombo_, multi ? SW_SHOWNA : SW_HIDE);
     ShowWindow(monitorLabel_, multi ? SW_SHOWNA : SW_HIDE);
+    PlaceGlassToggle(multi);
     InvalidateRect(hwnd_, nullptr, FALSE);
   }
 
@@ -1354,12 +1477,16 @@ void SettingsWindow::DrawColorButton(const DRAWITEMSTRUCT* draw) {
   for (const Field& f : fields_) {
     if (f.control == draw->hwndItem) field = &f;
   }
+  if (draw->hwndItem == glassToggle_) {
+    DrawToggle(draw, g_glass, sidebarBrush_);
+    return;
+  }
   if (!field) {
     DrawButton(draw);
     return;
   }
   if (field->kind == Kind::Check) {
-    DrawToggle(draw, *field);
+    DrawToggle(draw, field->get(edit_) > 0.5f, cardBrush_);
     return;
   }
   if (!field->color) return;
@@ -1368,7 +1495,8 @@ void SettingsWindow::DrawColorButton(const DRAWITEMSTRUCT* draw) {
   bool enabled = !(draw->itemState & ODS_DISABLED);
   bool hover = GetPropW(draw->hwndItem, kHoverProp) != nullptr;
   HDC dc = CreateCompatibleDC(draw->hDC);
-  HBITMAP bitmap = CreateCompatibleBitmap(draw->hDC, r.right, r.bottom);
+  uint32_t* bits = nullptr;
+  HBITMAP bitmap = CreateBuffer(r.right, r.bottom, &bits);
   HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
   FillRect(dc, &r, cardBrush_);
   {
@@ -1391,6 +1519,7 @@ void SettingsWindow::DrawColorButton(const DRAWITEMSTRUCT* draw) {
   for (wchar_t& ch : hex) ch = static_cast<wchar_t>(towupper(ch));
   RECT text{r.left + (r.bottom - r.top) + S(2), r.top, r.right - S(8), r.bottom};
   DrawTextIn(dc, monoFont_, enabled ? kText : kTextFaint, hex, text, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+  ClearAlpha(bits, r.right, r.bottom);
   BitBlt(draw->hDC, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
   SelectObject(dc, oldBitmap);
   DeleteObject(bitmap);
@@ -1426,6 +1555,10 @@ void SettingsWindow::OnCommand(int id, int code, HWND control) {
       return;
     case kIdSaveAs:
       SaveAsNew();
+      return;
+    case kIdGlass:
+      SetGlass(!g_glass);
+      host_->SettingsSetGlass(g_glass);
       return;
     case kIdRevert:
       if (dirty_) host_->SettingsRevert(file_);
@@ -1530,17 +1663,13 @@ LRESULT SettingsWindow::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (HIWORD(wp) == CBN_DROPDOWN || HIWORD(wp) == CBN_CLOSEUP) InvalidateRect(reinterpret_cast<HWND>(lp), nullptr, FALSE);
       return 0;
     case WM_HSCROLL:
-      if (!loading_ && lp) OnSlider(reinterpret_cast<HWND>(lp));
-      return 0;
-    case WM_NOTIFY: {
-      auto* header = reinterpret_cast<NMHDR*>(lp);
-      if (header->code == NM_CUSTOMDRAW) {
-        wchar_t cls[32] = {};
-        GetClassNameW(header->hwndFrom, cls, 32);
-        if (_wcsicmp(cls, TRACKBAR_CLASSW) == 0) return DrawSlider(reinterpret_cast<NMCUSTOMDRAW*>(lp));
+      if (lp) {
+        // The drawn knob and focus ring are wider than the trackbar's own thumb rect, and the trackbar only
+        // repaints that rect as the thumb moves. Repaint the whole control so the old knob is erased.
+        InvalidateRect(reinterpret_cast<HWND>(lp), nullptr, TRUE);
+        if (!loading_) OnSlider(reinterpret_cast<HWND>(lp));
       }
       return 0;
-    }
     case WM_ERASEBKGND:
       return 1;
     case WM_PAINT: {

@@ -467,6 +467,13 @@ void App::LoadState() {
 
 void App::SaveState() const { WriteFileBytes(DataDir() + L"\\state.json", SerializeAppState(state_)); }
 
+bool App::SettingsGlass() { return state_.glass; }
+
+void App::SettingsSetGlass(bool on) {
+  state_.glass = on;
+  SaveState();
+}
+
 // ------------------------------------------------------------------ loop
 
 double App::Now() const {

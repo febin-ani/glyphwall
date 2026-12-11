@@ -35,6 +35,7 @@ AppState ParseAppState(const std::string& jsonText) {
   if (!json::Parse(jsonText, &root, &error) || !root.IsObject()) return state;
   state.preset = root["preset"].AsString("");
   state.mouse = root["mouse"].AsBool(true);
+  state.glass = root["glass"].AsBool(false);
   const json::Value& monitors = root["monitors"];
   if (monitors.IsObject()) {
     for (const auto& [device, file] : monitors.object) {
@@ -46,7 +47,8 @@ AppState ParseAppState(const std::string& jsonText) {
 
 std::string SerializeAppState(const AppState& state) {
   std::string out = "{\n  \"preset\": " + json::Quote(state.preset) + ",\n";
-  out += "  \"mouse\": " + std::string(state.mouse ? "true" : "false");
+  out += "  \"mouse\": " + std::string(state.mouse ? "true" : "false") + ",\n";
+  out += "  \"glass\": " + std::string(state.glass ? "true" : "false");
   if (!state.monitors.empty()) {
     out += ",\n  \"monitors\": {";
     bool first = true;

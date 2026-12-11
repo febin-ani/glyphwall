@@ -27,6 +27,9 @@ class SettingsHost {
   virtual void SettingsRevert(const std::wstring& file) = 0;
   // `file` was written; the monitors using it already show its contents.
   virtual void SettingsSaved(const std::wstring& file) = 0;
+  // The window's look: a frosted-glass backdrop or plain greys. Remembered between launches.
+  virtual bool SettingsGlass() = 0;
+  virtual void SettingsSetGlass(bool on) = 0;
 };
 
 class SettingsWindow {
@@ -87,8 +90,11 @@ class SettingsWindow {
   RECT NavRect(int page) const;  // client pixels
   int NavHit(POINT client) const;
   void DrawButton(const DRAWITEMSTRUCT* draw);
-  void DrawToggle(const DRAWITEMSTRUCT* draw, const Field& f);
-  LRESULT DrawSlider(NMCUSTOMDRAW* draw);
+  void DrawToggle(const DRAWITEMSTRUCT* draw, bool checked, HBRUSH back);
+  void SetGlass(bool on);       // applies the backdrop, palette and brushes, and repaints
+  void PlaceGlassToggle(bool multi);
+  void PaintSlider(HWND slider, HDC dc);
+  static LRESULT CALLBACK SliderProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data);
   void SetButtonStyle(HWND button, ButtonStyle style);
   void ApplyTheme(HWND control);
   void StyleCombo(HWND combo, COLORREF background);
@@ -120,6 +126,7 @@ class SettingsWindow {
   HWND hwnd_ = nullptr;
   HWND monitorCombo_ = nullptr, monitorLabel_ = nullptr, presetCombo_ = nullptr, nameEdit_ = nullptr;
   HWND status_ = nullptr;
+  HWND glassToggle_ = nullptr;
   HFONT font_ = nullptr, smallFont_ = nullptr, titleFont_ = nullptr, brandFont_ = nullptr, monoFont_ = nullptr,
         navFont_ = nullptr;
   HBRUSH sidebarBrush_ = nullptr, contentBrush_ = nullptr, cardBrush_ = nullptr, inputBrush_ = nullptr;

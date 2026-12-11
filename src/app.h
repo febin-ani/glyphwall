@@ -104,6 +104,8 @@ class App : private SettingsHost {
   void SettingsPreview(const std::wstring& file, const Preset& preset) override;
   void SettingsRevert(const std::wstring& file) override;
   void SettingsSaved(const std::wstring& file) override;
+  bool SettingsGlass() override;
+  void SettingsSetGlass(bool on) override;
 
   HINSTANCE instance_ = nullptr;
   HWND control_ = nullptr;

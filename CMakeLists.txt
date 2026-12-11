@@ -29,6 +29,10 @@ add_executable(glyphwall WIN32
   src/glyphwall.rc
 )
 
+# The resource compiler's includes aren't tracked, so a new icon or manifest would otherwise be ignored.
+set_source_files_properties(src/glyphwall.rc PROPERTIES OBJECT_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/glyphwall.ico;${CMAKE_CURRENT_SOURCE_DIR}/src/glyphwall.manifest")
+
 target_compile_definitions(glyphwall PRIVATE
   UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
   WINVER=0x0A00 _WIN32_WINNT=0x0A00
