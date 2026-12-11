@@ -2,6 +2,7 @@
 // The settings window, opened from the tray: edits one monitor's preset with every change shown live on the
 // desktop. Nothing is written until Save; closing without saving puts the file's look back.
 #include <windows.h>
+#include <commctrl.h>
 
 #include <functional>
 #include <string>
@@ -44,6 +45,7 @@ class SettingsWindow {
 
  private:
   enum class Kind { Slider, Combo, Check, Text, File, Color };
+  enum class ButtonStyle { Primary, Secondary, Ghost };
 
   struct Field {
     Kind kind = Kind::Slider;
@@ -61,6 +63,7 @@ class SettingsWindow {
     std::function<bool(const Preset&)> enabled;        // greyed out when it has no effect
 
     HWND labelWnd = nullptr, control = nullptr, value = nullptr, extra = nullptr;
+    bool on = true;  // last enabled state, for drawing
   };
 
   struct Placed {
@@ -77,6 +80,20 @@ class SettingsWindow {
            DWORD exStyle = 0);
   void Layout();
   void ShowPage(int page);
+  int S(int logical) const { return MulDiv(logical, static_cast<int>(dpi_), 96); }
+
+  // Drawing: the window paints its own background, sidebar, cards and navigation; controls are themed dark.
+  void Paint(HDC dc);
+  RECT NavRect(int page) const;  // client pixels
+  int NavHit(POINT client) const;
+  void DrawButton(const DRAWITEMSTRUCT* draw);
+  void DrawToggle(const DRAWITEMSTRUCT* draw, const Field& f);
+  LRESULT DrawSlider(NMCUSTOMDRAW* draw);
+  void SetButtonStyle(HWND button, ButtonStyle style);
+  void ApplyTheme(HWND control);
+  void StyleCombo(HWND combo, COLORREF background);
+  static LRESULT CALLBACK ComboProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data);
+  static LRESULT CALLBACK HoverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data);
 
   void FillHeader();
   void Load(const std::wstring& file);
@@ -101,11 +118,17 @@ class SettingsWindow {
   HINSTANCE instance_ = nullptr;
   SettingsHost* host_ = nullptr;
   HWND hwnd_ = nullptr;
-  HWND tabs_ = nullptr, monitorCombo_ = nullptr, presetCombo_ = nullptr, nameEdit_ = nullptr;
+  HWND monitorCombo_ = nullptr, monitorLabel_ = nullptr, presetCombo_ = nullptr, nameEdit_ = nullptr;
   HWND status_ = nullptr;
-  HFONT font_ = nullptr;
+  HFONT font_ = nullptr, smallFont_ = nullptr, titleFont_ = nullptr, brandFont_ = nullptr, monoFont_ = nullptr,
+        navFont_ = nullptr;
+  HBRUSH sidebarBrush_ = nullptr, contentBrush_ = nullptr, cardBrush_ = nullptr, inputBrush_ = nullptr;
+  HICON icon_ = nullptr;
   UINT dpi_ = 96;
   int page_ = 0;
+  int navHover_ = -1;
+  bool trackingMouse_ = false;
+  bool statusIsDefault_ = true;
 
   std::vector<Field> fields_;
   std::vector<Placed> placed_;

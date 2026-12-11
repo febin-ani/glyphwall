@@ -37,7 +37,7 @@ target_compile_definitions(glyphwall PRIVATE
 
 target_link_libraries(glyphwall PRIVATE
   d3d11 dxgi d3dcompiler windowscodecs ole32 shell32 user32 gdi32 advapi32 wtsapi32 uuid
-  mfplat mfreadwrite mfuuid shcore comctl32 comdlg32
+  mfplat mfreadwrite mfuuid shcore comctl32 comdlg32 dwmapi uxtheme gdiplus
 )
 
 if(MSVC)
