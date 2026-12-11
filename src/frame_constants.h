@@ -13,7 +13,7 @@ struct FrameConstants {
 
   float cellH;          // glyph cell height in px
   float glyphCount;
-  float effect;         // 0 ascii, 1 dither
+  float effect;         // 0 ascii, 1 dither, 2 halftone
   float colorMode;      // 0 mono, 1 source
 
   float mouse[2];       // cursor in px, render-target space
@@ -47,10 +47,20 @@ struct FrameConstants {
   float glow;
   float rippleLife;     // seconds
 
+  float halftoneSize;   // px
+  float halftoneAngle;  // radians
+  float ditherPattern;  // 0 bayer, 1 blue noise
+  float bloom;
+
+  float bloomThreshold;
+  float curvature;
+  float chromatic;
+  float mask;
+
   float ripples[kMaxRipples][4];  // xy px, z start time, w strength
 };
 
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffers must be a multiple of 16 bytes");
-static_assert(sizeof(FrameConstants) == 160 + 16 * kMaxRipples, "layout drifted from the HLSL cbuffer");
+static_assert(sizeof(FrameConstants) == 192 + 16 * kMaxRipples, "layout drifted from the HLSL cbuffer");
 
 }  // namespace glyphwall

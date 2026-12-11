@@ -14,6 +14,7 @@ add_executable(glyphwall WIN32
   src/desktop_host.cpp
   src/renderer.cpp
   src/glyph_atlas.cpp
+  src/blue_noise.cpp
   src/image_source.cpp
   src/power_monitor.cpp
   src/tray.cpp

@@ -1,12 +1,15 @@
 // Portable unit tests for the JSON reader and preset parsing. Runs on Windows and Linux:
 //   cmake -S tests -B build-tests && cmake --build build-tests && ctest --test-dir build-tests
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 
+#include "../src/blue_noise.h"
 #include "../src/json.h"
 #include "../src/preset.h"
 
@@ -97,6 +100,64 @@ static void TestPresetDefaultsAndClamping() {
   CHECK(!ParsePreset("{", &p, &err));
 }
 
+static void TestPhaseAEffects() {
+  Preset p;
+  std::string err;
+  CHECK(ParsePreset("{}", &p, &err));
+  CHECK(p.ditherPattern == DitherPattern::Bayer);
+  CHECK(p.bloom == 0.0f && p.curvature == 0.0f && p.chromatic == 0.0f && p.mask == 0.0f);
+
+  CHECK(ParsePreset(R"({
+    "effect": { "type": "Halftone", "dotSize": 1000, "angle": 15 },
+    "post": { "bloom": 9, "bloomThreshold": 2, "curvature": 0.4, "chromatic": -1, "mask": 0.5 }
+  })", &p, &err));
+  CHECK(p.effect == Effect::Halftone);
+  CHECK(p.dotSize == 64.0f);
+  CHECK(Near(p.angle, 15.0f));
+  CHECK(p.bloom == 3.0f);
+  CHECK(Near(p.bloomThreshold, 0.95f));
+  CHECK(Near(p.curvature, 0.4f));
+  CHECK(p.chromatic == 0.0f);
+  CHECK(Near(p.mask, 0.5f));
+
+  CHECK(ParsePreset(R"({"effect": {"type": "dither", "pattern": "blue-noise"}})", &p, &err));
+  CHECK(p.effect == Effect::Dither && p.ditherPattern == DitherPattern::BlueNoise);
+  CHECK(ParsePreset(R"({"effect": {"type": "dither", "pattern": "nonsense"}})", &p, &err));
+  CHECK(p.ditherPattern == DitherPattern::Bayer);
+}
+
+static void TestBlueNoise() {
+  const int size = 32;
+  std::vector<uint16_t> ranks = MakeBlueNoise(size);
+  CHECK(ranks.size() == static_cast<size_t>(size * size));
+  // Every rank appears exactly once.
+  std::vector<int> seen(size * size, 0);
+  bool inRange = true;
+  for (uint16_t r : ranks) {
+    if (r >= size * size) inRange = false;
+    else ++seen[r];
+  }
+  CHECK(inRange);
+  bool permutation = true;
+  for (int s : seen) permutation = permutation && s == 1;
+  CHECK(permutation);
+  CHECK(MakeBlueNoise(size) == ranks);  // deterministic
+
+  // Blue noise has little low-frequency energy: thresholding at 50% should leave every 4x4 block close to
+  // half full, where white noise would often stray far from it.
+  int worst = 0;
+  for (int by = 0; by < size; by += 4) {
+    for (int bx = 0; bx < size; bx += 4) {
+      int on = 0;
+      for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) on += ranks[(by + y) * size + bx + x] < size * size / 2 ? 1 : 0;
+      worst = std::max(worst, std::abs(on - 8));
+    }
+  }
+  std::printf("  blue noise: worst 4x4 block is %d away from half\n", worst);
+  CHECK(worst <= 3);
+}
+
 static void TestBundledPresets(const std::filesystem::path& dir) {
   int count = 0;
   for (const auto& entry : std::filesystem::directory_iterator(dir)) {
@@ -126,6 +187,8 @@ int main(int argc, char** argv) {
   TestJsonErrors();
   TestHexColor();
   TestPresetDefaultsAndClamping();
+  TestPhaseAEffects();
+  TestBlueNoise();
   TestBundledPresets(argc > 1 ? argv[1] : "presets");
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

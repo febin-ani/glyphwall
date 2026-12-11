@@ -1,5 +1,6 @@
-// Glyphwall main pass.
-// source -> levels -> mouse field (displace + boost) -> ASCII glyph or ordered dither -> colour -> post.
+// Glyphwall shaders. Two passes:
+//   PSMain   source -> levels -> mouse field (displace + boost) -> ASCII, dither or halftone -> colour
+//   PostMain CRT curvature -> chromatic fringing -> bloom -> aperture mask -> scanlines, grain, vignette
 // Edit this file while Glyphwall runs: it recompiles on save. Compile errors go to %APPDATA%\Glyphwall\glyphwall.log.
 
 cbuffer Frame : register(b0)
@@ -14,11 +15,15 @@ cbuffer Frame : register(b0)
     float  grain;        float scanlines;   float vignette;     float speed;
     float  sourceMode;   float scene;       float pixelScale;   float rippleCount;
     float2 imageSize;    float glow;        float rippleLife;
+    float  halftoneSize; float halftoneAngle; float ditherPattern; float bloom;
+    float  bloomThreshold; float curvature; float chromatic;    float mask;
     float4 ripples[16];  // xy position px, z start time, w strength
 };
 
 Texture2D<float>  GlyphAtlas  : register(t0);
 Texture2D<float4> SourceImage : register(t1);
+Texture2D<float>  BlueNoise   : register(t2);  // 64x64 void-and-cluster ranks, 0..1
+Texture2D<float4> Scene       : register(t3);  // PostMain input: PSMain's output, with mips for bloom
 SamplerState      LinearClamp : register(s0);
 
 static const float PI = 3.14159265;
@@ -197,20 +202,12 @@ float glyphCoverage(float2 pix, float lum)
 
 static const float BAYER4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
-float bayerThreshold(float2 blockId)
+float ditherThreshold(float2 blockId)
 {
-    int2 m = int2(blockId) & 3;
+    int2 m = int2(blockId);
+    if (ditherPattern > 0.5) return BlueNoise.Load(int3(m & 63, 0));  // organic, no crosshatch
+    m &= 3;
     return (BAYER4[m.y * 4 + m.x] + 0.5) / 16.0;
-}
-
-float3 postProcess(float3 col, float2 pix)
-{
-    float n = hash21(pix + frac(time * 7.3) * 317.0) - 0.5;
-    col += n * grain;
-    col *= 1.0 - scanlines * step(fmod(floor(pix.y), 3.0), 0.5);
-    float2 v = pix / resolution - 0.5;
-    col *= 1.0 - vignette * saturate(dot(v, v) * 2.2);
-    return saturate(col);
 }
 
 float4 PSMain(VSOut input) : SV_Target
@@ -219,9 +216,17 @@ float4 PSMain(VSOut input) : SV_Target
     float t = time * speed;
 
     bool ascii = effect < 0.5;
-    float2 block = ascii ? float2(cellW, cellH) : float2(pixelScale, pixelScale);
-    float2 blockId = floor(pix / block);
-    float2 center = (blockId + 0.5) * block;
+    bool halftone = effect > 1.5;
+    float2 block = ascii ? float2(cellW, cellH) : (halftone ? halftoneSize.xx : pixelScale.xx);
+
+    // Halftone works on a grid rotated by the screen angle; the others on the screen grid.
+    float sa, ca;
+    sincos(halftone ? halftoneAngle : 0.0, sa, ca);
+    float2x2 toGrid = float2x2(ca, sa, -sa, ca);
+    float2 q = mul(toGrid, pix);
+    float2 blockId = floor(q / block);
+    float2 gridCenter = (blockId + 0.5) * block;
+    float2 center = mul(transpose(toGrid), gridCenter);
 
     float2 disp;
     float boost;
@@ -233,10 +238,84 @@ float4 PSMain(VSOut input) : SV_Target
     sampleSource(center - disp, block, t, src, lum);
     lum = saturate(adjustLevels(lum) + boost);
 
-    float coverage = ascii ? glyphCoverage(pix, lum) : step(bayerThreshold(blockId), lum);
+    float coverage;
+    if (ascii)
+    {
+        coverage = glyphCoverage(pix, lum);
+    }
+    else if (halftone)
+    {
+        // Dot area tracks brightness; at full brightness neighbouring dots merge. 1px antialiased edge.
+        float radius = 0.5 * block.x * sqrt(lum) * 1.42;
+        coverage = saturate(radius - length(q - gridCenter) + 0.5);
+    }
+    else
+    {
+        coverage = step(ditherThreshold(blockId), lum);
+    }
 
     float3 ink = colorMode > 0.5 ? saturate(src * 1.15 + boost * 0.3) : foreground.rgb;
     float3 col = lerp(background.rgb, ink, coverage);
     col += foreground.rgb * glow * nearCursor * nearCursor * 0.18;
-    return float4(postProcess(col, pix), 1.0);
+    return float4(saturate(col), 1.0);
+}
+
+// ---------------------------------------------------------------- post pass
+
+float3 sceneAt(float2 uv, float lod)
+{
+    return Scene.SampleLevel(LinearClamp, uv, lod).rgb;
+}
+
+float4 PostMain(VSOut input) : SV_Target
+{
+    float2 pix = input.pos.xy;
+    float2 uv = pix / resolution;
+
+    // CRT barrel: bend the picture so the edges bow outwards, and fade to the background past the rim.
+    float rim = 1.0;
+    if (curvature > 0.0)
+    {
+        float2 c = uv * 2.0 - 1.0;
+        c *= 1.0 + curvature * 0.2 * (c.yx * c.yx);
+        uv = c * 0.5 + 0.5;
+        float2 soft = 4.0 / resolution;
+        float2 inside = smoothstep(0.0, soft, uv) * smoothstep(0.0, soft, 1.0 - uv);
+        rim = inside.x * inside.y;
+    }
+
+    float3 col;
+    if (chromatic > 0.0)
+    {
+        float2 shift = (uv - 0.5) * chromatic * 0.012;
+        col = float3(sceneAt(uv + shift, 0.0).r, sceneAt(uv, 0.0).g, sceneAt(uv - shift, 0.0).b);
+    }
+    else
+    {
+        col = sceneAt(uv, 0.0);
+    }
+
+    if (bloom > 0.0)
+    {
+        // Wide, cheap glow from the scene's mip chain.
+        float3 wide = sceneAt(uv, 2.0) * 0.25 + sceneAt(uv, 3.5) * 0.35 + sceneAt(uv, 5.0) * 0.4;
+        col += max(wide - bloomThreshold, 0.0) / (1.0 - bloomThreshold) * bloom;
+    }
+
+    if (mask > 0.0)
+    {
+        // Aperture grille: each screen pixel column favours one of R, G, B.
+        float phase = fmod(floor(input.pos.x), 3.0);
+        float3 stripe = phase < 0.5 ? float3(1.0, 0.3, 0.3) : (phase < 1.5 ? float3(0.3, 1.0, 0.3) : float3(0.3, 0.3, 1.0));
+        col *= lerp(1.0.xxx, stripe * 1.7, mask);
+    }
+
+    col = lerp(background.rgb, col, rim);
+
+    float n = hash21(pix + frac(time * 7.3) * 317.0) - 0.5;
+    col += n * grain;
+    col *= 1.0 - scanlines * step(fmod(floor(pix.y), 3.0), 0.5);
+    float2 v = pix / resolution - 0.5;
+    col *= 1.0 - vignette * saturate(dot(v, v) * 2.2);
+    return float4(saturate(col), 1.0);
 }

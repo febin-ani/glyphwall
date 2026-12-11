@@ -6,7 +6,8 @@ namespace glyphwall {
 
 enum class SourceType { Procedural = 0, Image = 1 };
 enum class Scene { Flow = 0, Plasma = 1, Rain = 2 };
-enum class Effect { Ascii = 0, Dither = 1 };
+enum class Effect { Ascii = 0, Dither = 1, Halftone = 2 };
+enum class DitherPattern { Bayer = 0, BlueNoise = 1 };
 enum class ColorMode { Mono = 0, Source = 1 };
 enum class MouseMode { None = 0, Repel = 1, Attract = 2, Vortex = 3 };
 
@@ -31,6 +32,9 @@ struct Preset {
   std::string font = "Consolas";
   float cellSize = 14.0f;   // glyph height in logical px (scaled by DPI)
   float pixelScale = 3.0f;  // dither block size in logical px
+  DitherPattern ditherPattern = DitherPattern::Bayer;
+  float dotSize = 10.0f;      // halftone cell size in logical px
+  float angle = 45.0f;        // halftone screen angle in degrees
 
   // adjust
   float brightness = 0.0f;
@@ -47,6 +51,11 @@ struct Preset {
   float grain = 0.06f;
   float scanlines = 0.12f;
   float vignette = 0.3f;
+  float bloom = 0.0f;           // glow added around bright areas
+  float bloomThreshold = 0.6f;  // brightness where bloom starts
+  float curvature = 0.0f;       // CRT barrel distortion
+  float chromatic = 0.0f;       // colour fringing towards the edges
+  float mask = 0.0f;            // RGB aperture-grille mask
 
   // mouse
   MouseMode mouseMode = MouseMode::Repel;

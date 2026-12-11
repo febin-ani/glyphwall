@@ -417,6 +417,14 @@ void App::RenderFrame(double now) {
   c.imageSize[1] = imageSize_[1];
   c.glow = p.glow;
   c.rippleLife = kRippleLife;
+  c.halftoneSize = std::max(3.0f, std::round(p.dotSize * dpiScale_));
+  c.halftoneAngle = p.angle * 3.14159265f / 180.0f;
+  c.ditherPattern = static_cast<float>(p.ditherPattern);
+  c.bloom = p.bloom;
+  c.bloomThreshold = p.bloomThreshold;
+  c.curvature = p.curvature;
+  c.chromatic = p.chromatic;
+  c.mask = p.mask;
   int count = 0;
   for (const Ripple& r : ripples_) {
     if (count == kMaxRipples) break;

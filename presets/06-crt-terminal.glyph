@@ -1,0 +1,14 @@
+// Amber ASCII on a curved, glowing CRT tube: barrel distortion, colour fringing, aperture grille and bloom.
+{
+  "version": 1,
+  "name": "CRT terminal",
+  "source": { "type": "procedural", "scene": "flow", "speed": 0.8 },
+  "effect": { "type": "ascii", "charset": " .:-=+*#%@", "font": "Consolas", "cellSize": 16 },
+  "adjust": { "contrast": 1.3 },
+  "color":  { "mode": "mono", "foreground": "#ffb347", "background": "#0d0700" },
+  "post":   { "grain": 0.05, "scanlines": 0.3, "vignette": 0.45,
+              "curvature": 0.35, "chromatic": 0.3, "mask": 0.2, "bloom": 0.9, "bloomThreshold": 0.25 },
+  "mouse":  { "mode": "repel", "radius": 220, "strength": 1.0, "ripples": true, "spotlight": 0.3, "glow": 0.5 },
+  "fps": 60,
+  "idleFps": 10
+}

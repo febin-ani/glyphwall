@@ -67,12 +67,21 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error) {
   if (p.sourceType == SourceType::Image && p.imagePath.empty()) p.sourceType = SourceType::Procedural;
 
   const json::Value& effect = root["effect"];
-  p.effect = Lower(effect["type"].AsString("ascii")) == "dither" ? Effect::Dither : Effect::Ascii;
+  std::string effectType = Lower(effect["type"].AsString("ascii"));
+  if (effectType == "dither") p.effect = Effect::Dither;
+  else if (effectType == "halftone") p.effect = Effect::Halftone;
+  else p.effect = Effect::Ascii;
   p.charset = effect["charset"].AsString(p.charset);
   if (p.charset.empty()) p.charset = " #";
   p.font = effect["font"].AsString(p.font);
   p.cellSize = Clamp(effect["cellSize"].AsNumber(p.cellSize), 4.0f, 64.0f);
   p.pixelScale = Clamp(effect["pixelScale"].AsNumber(p.pixelScale), 1.0f, 16.0f);
+  std::string pattern = Lower(effect["pattern"].AsString("bayer"));
+  p.ditherPattern = (pattern == "blue-noise" || pattern == "bluenoise" || pattern == "blue")
+                        ? DitherPattern::BlueNoise
+                        : DitherPattern::Bayer;
+  p.dotSize = Clamp(effect["dotSize"].AsNumber(p.dotSize), 3.0f, 64.0f);
+  p.angle = Clamp(effect["angle"].AsNumber(p.angle), -360.0f, 360.0f);
 
   const json::Value& adjust = root["adjust"];
   p.brightness = Clamp(adjust["brightness"].AsNumber(p.brightness), -1.0f, 1.0f);
@@ -89,6 +98,11 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error) {
   p.grain = Clamp(post["grain"].AsNumber(p.grain), 0.0f, 1.0f);
   p.scanlines = Clamp(post["scanlines"].AsNumber(p.scanlines), 0.0f, 1.0f);
   p.vignette = Clamp(post["vignette"].AsNumber(p.vignette), 0.0f, 1.0f);
+  p.bloom = Clamp(post["bloom"].AsNumber(p.bloom), 0.0f, 3.0f);
+  p.bloomThreshold = Clamp(post["bloomThreshold"].AsNumber(p.bloomThreshold), 0.0f, 0.95f);
+  p.curvature = Clamp(post["curvature"].AsNumber(p.curvature), 0.0f, 1.0f);
+  p.chromatic = Clamp(post["chromatic"].AsNumber(p.chromatic), 0.0f, 1.0f);
+  p.mask = Clamp(post["mask"].AsNumber(p.mask), 0.0f, 1.0f);
 
   const json::Value& mouse = root["mouse"];
   std::string mode = Lower(mouse["mode"].AsString("repel"));
