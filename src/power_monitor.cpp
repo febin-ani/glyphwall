@@ -57,8 +57,10 @@ PowerState PowerMonitor::Poll() const {
 
   QUERY_USER_NOTIFICATION_STATE notification{};
   if (SUCCEEDED(SHQueryUserNotificationState(&notification))) {
-    if (notification == QUNS_RUNNING_D3D_FULL_SCREEN || notification == QUNS_PRESENTATION_MODE ||
-        notification == QUNS_BUSY) {
+    // QUNS_BUSY is deliberately not checked: Windows reports it for any topmost window that covers the
+    // monitor, including transparent overlays (screen pens, recorders, assistant apps), which would keep the
+    // wallpaper paused forever. Real borderless fullscreen apps are caught by ForegroundCoversMonitor below.
+    if (notification == QUNS_RUNNING_D3D_FULL_SCREEN || notification == QUNS_PRESENTATION_MODE) {
       state.pause = true;
       state.reason = L"a fullscreen app is running";
       return state;
