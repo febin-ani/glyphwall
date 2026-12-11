@@ -34,4 +34,4 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $ghArgs = @($tag, "glyphwall-$tag-windows-x64.zip", '--generate-notes', '--title', $tag)
           if ($tag -match '^v0\.') { $ghArgs += '--prerelease' }
-          gh release create @args
+          gh release create @ghArgs
