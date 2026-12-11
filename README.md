@@ -17,7 +17,12 @@ ASCII art, ordered dither and film grain on the GPU, and reacts to your mouse.
   showing each change on the desktop as you make it.
 - Effects: ASCII with any monospace font and any charset; one-bit dither with a 4x4 Bayer or blue-noise
   pattern; halftone dots on a rotatable screen; contrast, gamma, invert.
-- Colour: mono (foreground and background) or source colour.
+- Colour: a single colour on a background, the picture's own colours (with saturation), grayscale, or a
+  gradient of 2 to 8 colours mapped by brightness. Cells can take a darkened copy of the colour beneath them as
+  their background, the classic colour-ASCII look.
+- Images and videos: "blend" mixes in the picture itself, and ASCII fades into the picture by itself as glyphs
+  shrink below about 10 px, so the smallest sizes look like the image or video.
+- ASCII outlines: edges in the picture are drawn with `-`, `|`, `/` and `\` along their direction.
 - Post: CRT barrel curvature, chromatic fringing, RGB aperture-grille mask, bloom, animated film grain,
   scanlines, vignette.
 - Sources: four procedural scenes (flow field, plasma, falling glyph rain, Conway's Game of Life), any image
@@ -100,11 +105,17 @@ Saving rewrites the whole file, so comments in it are not kept.
   // or: "source": { "type": "image", "path": "C:\\Pictures\\photo.jpg" }  (relative to the presets folder)
   // or: "source": { "type": "image", "path": "loop.gif", "speed": 1.0 }    animated GIFs play; speed = rate
   // or: "source": { "type": "video", "path": "clip.mp4", "speed": 1.0 }
-  "effect": { "type": "ascii", "charset": " .:-=+*#%@", "font": "Consolas", "cellSize": 14 },
+  "effect": { "type": "ascii", "charset": " .:-=+*#%@", "font": "Consolas", "cellSize": 14,
+              "edges": 0.0,                 // outlines with - | / \ : 0 off .. 1 the most
+              "blend": 0.0 },               // mix in the picture itself, 0..1
   // or: "effect": { "type": "dither", "pixelScale": 3, "pattern": "bayer" }    pattern: bayer | blue-noise
   // or: "effect": { "type": "halftone", "dotSize": 10, "angle": 45 }           angle in degrees
   "adjust": { "brightness": 0.0, "contrast": 1.25, "gamma": 1.0, "invert": false },
-  "color":  { "mode": "mono", "foreground": "#39ff7a", "background": "#030a05" },  // mode: mono | source
+  "color":  { "mode": "mono", "foreground": "#39ff7a", "background": "#030a05",
+              // mode: mono | source | grayscale | gradient
+              "palette": ["#0b0b2b", "#5b2a86", "#e0457b", "#ffb347", "#fff5d6"],  // gradient, 2..8 colours
+              "saturation": 1.0,            // source colours: 0 grey .. 2 vivid
+              "cellBackground": 0.0 },      // fill cells with the darkened colour beneath, 0..1
   "post":   { "grain": 0.06, "scanlines": 0.18, "vignette": 0.35,
               "bloom": 0.0, "bloomThreshold": 0.6,                    // bloom 0..3, threshold 0..0.95
               "curvature": 0.0, "chromatic": 0.0, "mask": 0.0 },      // CRT, each 0..1
@@ -143,7 +154,9 @@ glyphwall.exe (one process, one thread)
 │                 own viewport
 │   └─ shaders/glyphwall.hlsl   TrailMain: cursor wake, 1/8-res velocity + heat field (ping-pong)
 │                               LifeMain:  one Game of Life generation per step (ping-pong)
-│                               PSMain:   source → levels → mouse field → ASCII/dither/halftone → colour
+│                               EdgeMain:  ASCII outlines, one texel per glyph cell
+│                               PSMain:   source → levels → mouse field → ASCII/dither/halftone → colour mode
+│                                         → blend with the picture
 │                               PostMain: CRT curve → fringing → bloom (scene mips) → mask → grain, vignette
 ├─ GlyphAtlas     bakes the charset with GDI into an 8-bit texture strip
 ├─ BlueNoise      void-and-cluster threshold map for the blue-noise dither
@@ -162,12 +175,13 @@ hook is installed. The wallpaper window is disabled and returns `HTTRANSPARENT`,
 | --- | --- |
 | MinGW-w64 cross-compile, `-Wall -Wextra` | Builds with no warnings; imports only system DLLs |
 | HLSL syntax (DXC) | Both entry points compile |
-| Unit tests (JSON reader, preset parsing and writing, blue noise, GIF timing, state file, bundled presets) | 138 checks pass; every bundled preset survives a save unchanged |
+| Unit tests (JSON reader, preset parsing and writing, colour modes and palettes, blue noise, GIF timing, state file, bundled presets) | 174 checks pass; every bundled preset survives a save unchanged |
 | MinGW-w64 native build on Windows (WinLibs GCC 16) | Builds with no warnings |
 | MSVC build | Runs in CI on push (`.github/workflows/build.yml`) |
 | Running on Windows 11 24H2 (AMD Radeon iGPU, 1536x864) | Draws behind the icons; Phosphor, CRT terminal, Halftone press, Blue noise, Game of Life and Ink trail checked by screenshot; a test GIF (partial frames, transparency, disposal) and a test H.264 MP4 play and loop correctly; mouse repel and spotlight respond; about 23-27% of the iGPU at 60 fps, under 1% CPU |
 | Per-monitor presets | Checked on one screen split into three surfaces with `GLYPHWALL_SPLIT_MONITORS=3` (Phosphor, CRT terminal and Game of Life side by side) |
 | Settings window | Checked at 125% scaling: live glyph size, effect and curvature changes; Save as new; closing without saving restores the file's look and leaves the file untouched |
+| Colour modes, outlines, blending | Checked on a generated test card and the test video: source colours with cell backgrounds, grayscale, a six-colour gradient on video, outlines in the right direction around curves and straight edges, and the smallest glyph size showing the picture itself. Outlines add about half a point of GPU (Neon gradient: 27.5% with, 27.0% without) |
 | Running on Windows 10, real multiple monitors, mixed DPI, dark mode for the settings window | Not yet done |
 
 ## Roadmap

@@ -113,6 +113,9 @@ std::vector<MonitorInfo> EnumerateMonitors() {
   return parts;
 }
 
+constexpr wchar_t kEdgeGlyphs[] = L"-|/\\";
+constexpr int kEdgeGlyphCount = 4;
+
 std::wstring StripExtension(const std::wstring& file) {
   return file.size() > 6 ? file.substr(0, file.size() - 6) : file;  // ".glyph"
 }
@@ -346,7 +349,8 @@ void App::RebuildAtlas(int index) {
   Surface& s = surfaces_[index];
   int pixelHeight = static_cast<int>(std::lround(s.preset.cellSize * s.dpiScale));
   GlyphAtlas atlas;
-  if (BakeGlyphAtlas(FromUtf8(s.preset.font), pixelHeight, FromUtf8(s.preset.charset), &atlas) &&
+  // The outline glyphs for edge detection go after the charset: '-', '|', '/', '\'.
+  if (BakeGlyphAtlas(FromUtf8(s.preset.font), pixelHeight, FromUtf8(s.preset.charset) + kEdgeGlyphs, &atlas) &&
       renderer_.SetGlyphAtlas(index, atlas)) {
     s.atlas = std::move(atlas);
   } else {
@@ -622,7 +626,9 @@ void App::RenderFrame(double now) {
     c.time = WrapTime(now);
     c.cellW = static_cast<float>(s.atlas.cellW);
     c.cellH = static_cast<float>(s.atlas.cellH);
-    c.glyphCount = static_cast<float>(s.atlas.count);
+    int charsetGlyphs = std::max(1, s.atlas.count - kEdgeGlyphCount);
+    c.glyphCount = static_cast<float>(charsetGlyphs);
+    c.edgeGlyph = static_cast<float>(charsetGlyphs);
     c.effect = static_cast<float>(p.effect);
     c.colorMode = static_cast<float>(p.colorMode);
     c.mouse[0] = mx - ox;  // positions are relative to the surface
@@ -664,6 +670,17 @@ void App::RenderFrame(double now) {
     c.curvature = p.curvature;
     c.chromatic = p.chromatic;
     c.mask = p.mask;
+    c.saturation = p.saturation;
+    c.cellBackground = p.cellBackground;
+    c.sourceBlend = p.blend;
+    c.edges = s.atlas.count > kEdgeGlyphCount ? p.edges : 0.0f;
+    c.paletteCount = static_cast<float>(std::min<size_t>(p.palette.size(), 8));
+    for (size_t i = 0; i < p.palette.size() && i < 8; ++i) {
+      c.palette[i][0] = p.palette[i].r;
+      c.palette[i][1] = p.palette[i].g;
+      c.palette[i][2] = p.palette[i].b;
+      c.palette[i][3] = 1.0f;
+    }
     int count = 0;
     for (const Ripple& r : ripples_) {
       if (count == kMaxRipples) break;
@@ -682,6 +699,7 @@ void App::RenderFrame(double now) {
     c.trail = p.trail;
     c.trailDecay = p.trailDecay;
     frame.sim.trail = p.trail > 0.0f;
+    frame.sim.edges = p.effect == Effect::Ascii && c.edges > 0.0f;
     frame.sim.life = p.sourceType == SourceType::Procedural && p.scene == Scene::Life;
     if (frame.sim.life) {
       // One board cell per glyph, dither block or halftone dot.

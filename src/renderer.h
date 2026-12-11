@@ -20,6 +20,7 @@ struct SimulationStep {
   bool trail = false;     // advance the cursor's wake (constants.trail > 0)
   bool life = false;      // the source is the Game of Life; constants.lifeGrid holds the board size
   bool stepLife = false;  // advance the board one generation this frame
+  bool edges = false;     // ASCII outlines: find each cell's outline glyph (constants.edges > 0)
 };
 
 // One surface's part of a frame: usually one monitor, with its own look.
@@ -44,7 +45,7 @@ class Renderer {
   bool HasTarget() const { return swapChain_ != nullptr; }
   void Resize(UINT width, UINT height);
 
-  // Compiles VSMain, PSMain, PostMain, TrailMain and LifeMain from the file. Keeps the previous shaders on
+  // Compiles VSMain, PSMain, PostMain, TrailMain, LifeMain and EdgeMain from the file. Keeps the previous shaders on
   // failure and returns the compiler log.
   bool LoadShaders(const std::wstring& path, std::wstring* errors);
   bool HasShaders() const { return pixelShader_ != nullptr; }
@@ -86,6 +87,7 @@ class Renderer {
     UINT imageHeight = 0;
     PingPong trail;
     PingPong life;
+    PingPong edges;  // one texel per ASCII cell; only [0] is used
     bool lifeNeedsSeed = true;
   };
 
@@ -96,6 +98,8 @@ class Renderer {
   // (Re)creates `target` at the given size, cleared to zero. `created` reports whether new textures were made.
   bool EnsurePingPong(PingPong* target, UINT width, UINT height, DXGI_FORMAT format, bool* created);
   void RunSimulationPass(PingPong* target, ID3D11PixelShader* shader);
+  // Draws `shader` into target->rtv[0], with the wake bound so the cursor can displace what it samples.
+  void RunCellPass(PingPong* target, ID3D11PixelShader* shader, ID3D11ShaderResourceView* trail);
 
   Microsoft::WRL::ComPtr<ID3D11Device> device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
@@ -106,6 +110,7 @@ class Renderer {
   Microsoft::WRL::ComPtr<ID3D11PixelShader> postShader_;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> trailShader_;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> lifeShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> edgeShader_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> constants_;
   Microsoft::WRL::ComPtr<ID3D11SamplerState> linearClamp_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> blankSrv_;

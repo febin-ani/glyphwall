@@ -25,6 +25,18 @@ void ReadColor(const json::Value& v, Rgb* out) {
   if (v.type == json::Value::Type::String && ParseHexColor(v.string, &parsed)) *out = parsed;
 }
 
+// A list of "#rrggbb" strings. Bad entries are skipped; fewer than two good ones keep the current palette.
+void ReadPalette(const json::Value& v, std::vector<Rgb>* out) {
+  if (v.type != json::Value::Type::Array) return;
+  std::vector<Rgb> colors;
+  for (const json::Value& item : v.array) {
+    Rgb c;
+    if (item.type == json::Value::Type::String && ParseHexColor(item.string, &c)) colors.push_back(c);
+    if (static_cast<int>(colors.size()) == Preset::kMaxPalette) break;
+  }
+  if (colors.size() >= 2) *out = std::move(colors);
+}
+
 // Shortest tidy form: up to four decimals, no trailing zeros.
 std::string Number(double value) {
   char buffer[48];
@@ -57,6 +69,16 @@ class Section {
 
 }  // namespace
 
+std::vector<Rgb> Preset::DefaultPalette() {
+  std::vector<Rgb> colors;
+  for (const char* hex : {"#0b0b2b", "#5b2a86", "#e0457b", "#ffb347", "#fff5d6"}) {
+    Rgb c;
+    ParseHexColor(hex, &c);
+    colors.push_back(c);
+  }
+  return colors;
+}
+
 std::string HexColor(const Rgb& color) {
   auto byte = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
   char buffer[8];
@@ -70,6 +92,7 @@ std::string SerializePreset(const Preset& p) {
   static const char* kEffects[] = {"ascii", "dither", "halftone"};
   static const char* kPatterns[] = {"bayer", "blue-noise"};
   static const char* kModes[] = {"none", "repel", "attract", "vortex"};
+  static const char* kColorModes[] = {"mono", "source", "grayscale", "gradient"};
 
   std::string out = "// Saved by Glyphwall settings.\n{\n";
   out += "  \"version\": " + std::to_string(Preset::kVersion) + ",\n";
@@ -94,15 +117,24 @@ std::string SerializePreset(const Preset& p) {
         .Num("pixelScale", p.pixelScale)
         .Text("pattern", kPatterns[static_cast<int>(p.ditherPattern)])
         .Num("dotSize", p.dotSize)
-        .Num("angle", p.angle);
+        .Num("angle", p.angle)
+        .Num("edges", p.edges)
+        .Num("blend", p.blend);
   });
   section("adjust", [&](Section& s) {
     s.Num("brightness", p.brightness).Num("contrast", p.contrast).Num("gamma", p.gamma).Bool("invert", p.invert);
   });
   section("color", [&](Section& s) {
-    s.Text("mode", p.colorMode == ColorMode::Source ? "source" : "mono")
+    std::string palette = "[";
+    for (size_t i = 0; i < p.palette.size(); ++i) {
+      palette += (i ? ", " : "") + json::Quote(HexColor(p.palette[i]));
+    }
+    s.Text("mode", kColorModes[static_cast<int>(p.colorMode)])
         .Text("foreground", HexColor(p.foreground))
-        .Text("background", HexColor(p.background));
+        .Text("background", HexColor(p.background))
+        .Add("palette", palette + "]")
+        .Num("saturation", p.saturation)
+        .Num("cellBackground", p.cellBackground);
   });
   section("post", [&](Section& s) {
     s.Num("grain", p.grain)
@@ -188,6 +220,8 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error) {
                         : DitherPattern::Bayer;
   p.dotSize = Clamp(effect["dotSize"].AsNumber(p.dotSize), 3.0f, 64.0f);
   p.angle = Clamp(effect["angle"].AsNumber(p.angle), -360.0f, 360.0f);
+  p.edges = Clamp(effect["edges"].AsNumber(p.edges), 0.0f, 1.0f);
+  p.blend = Clamp(effect["blend"].AsNumber(p.blend), 0.0f, 1.0f);
 
   const json::Value& adjust = root["adjust"];
   p.brightness = Clamp(adjust["brightness"].AsNumber(p.brightness), -1.0f, 1.0f);
@@ -196,9 +230,19 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error) {
   p.invert = adjust["invert"].AsBool(p.invert);
 
   const json::Value& color = root["color"];
-  p.colorMode = Lower(color["mode"].AsString("mono")) == "source" ? ColorMode::Source : ColorMode::Mono;
+  std::string colorMode = Lower(color["mode"].AsString("mono"));
+  if (colorMode == "source" || colorMode == "color" || colorMode == "colour") p.colorMode = ColorMode::Source;
+  else if (colorMode == "grayscale" || colorMode == "greyscale" || colorMode == "gray" || colorMode == "grey")
+    p.colorMode = ColorMode::Grayscale;
+  else if (colorMode == "gradient" || colorMode == "palette" || colorMode == "multicolor" ||
+           colorMode == "multicolour")
+    p.colorMode = ColorMode::Gradient;
+  else p.colorMode = ColorMode::Mono;
   ReadColor(color["foreground"], &p.foreground);
   ReadColor(color["background"], &p.background);
+  ReadPalette(color["palette"], &p.palette);
+  p.saturation = Clamp(color["saturation"].AsNumber(p.saturation), 0.0f, 2.0f);
+  p.cellBackground = Clamp(color["cellBackground"].AsNumber(p.cellBackground), 0.0f, 1.0f);
 
   const json::Value& post = root["post"];
   p.grain = Clamp(post["grain"].AsNumber(p.grain), 0.0f, 1.0f);

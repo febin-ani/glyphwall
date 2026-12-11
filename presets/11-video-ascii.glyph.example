@@ -1,13 +1,15 @@
 // Copy this file to "video-ascii.glyph" and point "path" at any video Windows can play (MP4, MOV, WMV, ...).
 // It loops silently; "speed" is the playback rate. Videos are scaled to at most 1920 px before conversion,
 // and decoding uses the CPU, so a 1080p clip costs more than a procedural scene.
+// Colours: "source" keeps the video's own colours; also "grayscale", "mono" (foreground on background) and
+// "gradient" (a "palette" of 2 to 8 colours mapped by brightness). Try "edges": 0.4 in "effect" for outlines.
 {
   "version": 1,
   "name": "Video ASCII",
   "source": { "type": "video", "path": "C:\\Users\\Public\\Videos\\clip.mp4", "speed": 1.0 },
   "effect": { "type": "ascii", "charset": " .:-=+*#%@", "font": "Consolas", "cellSize": 10 },
   "adjust": { "contrast": 1.2 },
-  "color":  { "mode": "source", "background": "#000000" },
+  "color":  { "mode": "source", "background": "#000000", "saturation": 1.15, "cellBackground": 0.4 },
   "post":   { "grain": 0.03, "scanlines": 0.1, "vignette": 0.25, "bloom": 0.4, "bloomThreshold": 0.5 },
   "mouse":  { "mode": "repel", "radius": 180, "strength": 1.0, "ripples": true, "spotlight": 0.2, "glow": 0.2 },
   "fps": 30,

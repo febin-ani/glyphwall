@@ -1,7 +1,9 @@
 // Glyphwall shaders. Per frame:
 //   TrailMain (optional) advances the cursor's wake, a low-resolution velocity + heat field
 //   LifeMain  (optional) advances the Game of Life board one generation
-//   PSMain    source -> levels -> mouse field (displace + boost) -> ASCII, dither or halftone -> colour
+//   EdgeMain  (optional) finds each ASCII cell's outline glyph, one texel per cell
+//   PSMain    source -> levels -> mouse field (displace + boost) -> ASCII (with edge glyphs), dither or
+//             halftone -> colour mode (mono, source, grayscale, gradient) -> blend with the picture itself
 //   PostMain  CRT curvature -> chromatic fringing -> bloom -> aperture mask -> scanlines, grain, vignette
 // Edit this file while Glyphwall runs: it recompiles on save. Compile errors go to %APPDATA%\Glyphwall\glyphwall.log.
 
@@ -23,6 +25,9 @@ cbuffer Frame : register(b0)
     float2 mousePrev;    float2 trailSize;
     float2 lifeCell;     float2 lifeGrid;
     float2 origin;       float2 targetSize;   // this surface (monitor) within the render target
+    float  saturation;   float cellBackground; float sourceBlend; float edges;
+    float  paletteCount; float edgeGlyph;   float2 pad0;
+    float4 paletteColors[8];
     float4 ripples[16];  // xy position px, z start time, w strength
 };
 
@@ -33,6 +38,7 @@ Texture2D<float4> Scene       : register(t3);  // PostMain input: PSMain's outpu
 Texture2D<float4> Trail       : register(t4);  // xy velocity px/s, z heat 0..1
 Texture2D<float4> Life        : register(t5);  // r alive, g afterglow
 Texture2D<float4> Previous    : register(t6);  // TrailMain / LifeMain input: last frame's state
+Texture2D<float>  Edges       : register(t7);  // EdgeMain output: outline glyph per ASCII cell, or -1
 SamplerState      LinearClamp : register(s0);
 
 static const float PI = 3.14159265;
@@ -223,13 +229,79 @@ float adjustLevels(float l)
     return invert > 0.5 ? 1.0 - l : l;
 }
 
-float glyphCoverage(float2 pix, float lum)
+float glyphAt(float2 pix, float idx)
 {
-    float idx = clamp(floor(lum * (glyphCount - 1.0) + 0.5), 0.0, glyphCount - 1.0);
     float2 cell = float2(cellW, cellH);
     float2 local = pix - floor(pix / cell) * cell;
     int2 texel = int2(idx * cellW + min(local.x, cellW - 1.0), min(local.y, cellH - 1.0));
     return GlyphAtlas.Load(int3(texel, 0));
+}
+
+float glyphCoverage(float2 pix, float lum)
+{
+    return glyphAt(pix, clamp(floor(lum * (glyphCount - 1.0) + 0.5), 0.0, glyphCount - 1.0));
+}
+
+// Brightness after levels at one point, for edge detection.
+float levelLumAt(float2 p, float t)
+{
+    float3 rgb;
+    float lum;
+    sampleSource(p, float2(0.0, 0.0), t, rgb, lum);
+    return adjustLevels(lum);
+}
+
+// Atlas index of the outline glyph for the edge through `p`, or -1 when there is no edge here.
+float edgeGlyphAt(float2 p, float2 block, float t)
+{
+    float gx = levelLumAt(p + float2(block.x, 0.0), t) - levelLumAt(p - float2(block.x, 0.0), t);
+    float gy = levelLumAt(p + float2(0.0, block.y), t) - levelLumAt(p - float2(0.0, block.y), t);
+    if (length(float2(gx, gy)) < lerp(0.7, 0.08, edges)) return -1.0;
+    // The outline runs across the gradient. Screen y points down, so a gradient towards the lower right
+    // is an edge running up to the right: '/'.
+    float a = atan2(gy, gx);
+    if (a < 0.0) a += PI;
+    float bin = floor(a / (PI / 4.0) + 0.5);                // 0 or 4: across x; 1: diagonal; 2: across y; 3
+    float glyph = (bin == 0.0 || bin == 4.0) ? 1.0          // '|'
+                : bin == 1.0 ? 2.0                          // '/'
+                : bin == 2.0 ? 0.0                          // '-'
+                             : 3.0;                         // '\'
+    return edgeGlyph + glyph;
+}
+
+// ---------------------------------------------------------------- colour
+
+float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+
+float3 paletteAt(float v)
+{
+    float n = max(paletteCount, 2.0);
+    float x = saturate(v) * (n - 1.0);
+    float i = min(floor(x), n - 2.0);
+    return lerp(paletteColors[(uint)i].rgb, paletteColors[(uint)i + 1].rgb, x - i);
+}
+
+float3 sourceColor(float3 src)
+{
+    return saturate(lerp(luma(src).xxx, src, saturation));
+}
+
+// Glyph, dot or dither ink for a cell with colour `src` and brightness `lum` (after levels).
+float3 inkColor(float3 src, float lum)
+{
+    if (colorMode < 0.5) return foreground.rgb;                  // mono
+    if (colorMode < 1.5) return saturate(sourceColor(src) * 1.15);
+    if (colorMode < 2.5) return lum.xxx;                         // grayscale
+    return paletteAt(lum);                                       // gradient
+}
+
+// The picture itself in the chosen colours: what the effect converges to as blend reaches 1.
+float3 pictureColor(float3 src, float lum)
+{
+    if (colorMode < 0.5) return lerp(background.rgb, foreground.rgb, lum);
+    if (colorMode < 1.5) return sourceColor(src);
+    if (colorMode < 2.5) return lum.xxx;
+    return paletteAt(lum);
 }
 
 static const float BAYER4[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
@@ -273,7 +345,11 @@ float4 PSMain(VSOut input) : SV_Target
     float coverage;
     if (ascii)
     {
-        coverage = glyphCoverage(pix, lum);
+        // EdgeMain found each cell's outline glyph already. Real branches, not ?: (which evaluates both sides).
+        float edge = -1.0;
+        [branch] if (edges > 0.0) edge = Edges.Load(int3(blockId, 0));
+        [branch] if (edge >= 0.0) coverage = glyphAt(pix, edge);
+        else coverage = glyphCoverage(pix, lum);
     }
     else if (halftone)
     {
@@ -286,10 +362,39 @@ float4 PSMain(VSOut input) : SV_Target
         coverage = step(ditherThreshold(blockId), lum);
     }
 
-    float3 ink = colorMode > 0.5 ? saturate(src * 1.15 + boost * 0.3) : foreground.rgb;
-    float3 col = lerp(background.rgb, ink, coverage);
+    float3 ink = inkColor(src, lum);
+    if (colorMode > 0.5) ink = saturate(ink + boost * 0.3);
+    float3 cellBg = lerp(background.rgb, pictureColor(src, lum) * 0.55, cellBackground);
+    float3 col = lerp(cellBg, ink, coverage);
+
+    // Blend towards the picture itself. Glyphs a few pixels tall can't carry an image or a video, so ASCII
+    // over a picture fades into it by itself as the glyphs shrink.
+    float autoBlend = (ascii && sourceMode > 0.5) ? 1.0 - smoothstep(5.0, 10.0, cellH) : 0.0;
+    float mixAmount = max(sourceBlend, autoBlend);
+    [branch] if (mixAmount > 0.0)
+    {
+        float3 prgb;
+        float plum;
+        sampleSource(pix - disp, float2(0.0, 0.0), t, prgb, plum);
+        plum = saturate(adjustLevels(plum) + boost);
+        col = lerp(col, pictureColor(prgb, plum), mixAmount);
+    }
+
     col += foreground.rgb * glow * nearCursor * nearCursor * 0.18;
     return float4(saturate(col), 1.0);
+}
+
+// One texel per ASCII cell: the outline glyph through the cell's centre (moved by the cursor like PSMain's
+// sample), or -1. Running it per cell rather than per pixel keeps outlines cheap on procedural scenes.
+float4 EdgeMain(VSOut input) : SV_Target
+{
+    float2 block = float2(cellW, cellH);
+    float2 center = (floor(input.pos.xy) + 0.5) * block;
+    float2 disp;
+    float boost;
+    float nearCursor;
+    mouseField(center, disp, boost, nearCursor);
+    return float4(edgeGlyphAt(center - disp, block, time * speed), 0.0, 0.0, 1.0);
 }
 
 // ---------------------------------------------------------------- post pass

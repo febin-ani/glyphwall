@@ -34,7 +34,71 @@ enum : int {
   kIdExtraFirst = 2000,  // + field index: its Browse button
 };
 
-const wchar_t* kPages[] = {L"Source", L"Effect", L"Colour", L"Post", L"Mouse && pace"};
+const wchar_t* kPages[] = {L"Source", L"Effect", L"Colour", L"Levels", L"Post", L"Mouse && pace"};
+
+struct NamedCharset {
+  const wchar_t* name;
+  const char* charset;  // UTF-8, dark to bright
+};
+
+const NamedCharset kCharsets[] = {
+    {L"Standard", " .:-=+*#%@"},
+    {L"Detailed (70 levels)",
+     " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"},
+    {L"Blocks", " \xE2\x96\x91\xE2\x96\x92\xE2\x96\x93\xE2\x96\x88"},  // light, medium, dark shade, full block
+    {L"Minimal", " .oO@"},
+    {L"Binary", " 01"},
+};
+
+struct NamedPalette {
+  const wchar_t* name;
+  const char* colors[6];  // nullptr-terminated when shorter
+};
+
+const NamedPalette kPalettes[] = {
+    {L"Sunset", {"#0b0b2b", "#5b2a86", "#e0457b", "#ffb347", "#fff5d6", nullptr}},
+    {L"Ocean", {"#020c1b", "#0a3d62", "#1e81b0", "#76d7ea", "#e8fbff", nullptr}},
+    {L"Fire", {"#000000", "#5c0a00", "#d62d00", "#ff9a00", "#fff2b0", nullptr}},
+    {L"Matrix", {"#000500", "#003b00", "#008f11", "#00ff41", "#d6ffd9", nullptr}},
+    {L"Vaporwave", {"#1a0033", "#ff00c1", "#9600ff", "#4900ff", "#00fff9", nullptr}},
+    {L"Thermal", {"#000004", "#3b0f70", "#8c2981", "#de4968", "#fe9f6d", "#fcfdbf"}},
+};
+
+std::vector<Rgb> PaletteColors(const NamedPalette& named) {
+  std::vector<Rgb> colors;
+  for (const char* hex : named.colors) {
+    Rgb c;
+    if (hex && ParseHexColor(hex, &c)) colors.push_back(c);
+  }
+  return colors;
+}
+
+std::string PaletteText(const std::vector<Rgb>& colors) {
+  std::string text;
+  for (const Rgb& c : colors) text += (text.empty() ? "" : " ") + HexColor(c);
+  return text;
+}
+
+// "#123 #abcdef, #fff" -> colours; false when fewer than two are valid.
+bool ParsePaletteText(const std::string& text, std::vector<Rgb>* out) {
+  std::vector<Rgb> colors;
+  std::string token;
+  auto flush = [&] {
+    Rgb c;
+    if (!token.empty() && ParseHexColor(token, &c) && static_cast<int>(colors.size()) < Preset::kMaxPalette) {
+      colors.push_back(c);
+    }
+    token.clear();
+  };
+  for (char ch : text) {
+    if (ch == ' ' || ch == ',' || ch == ';' || ch == '\t') flush();
+    else token.push_back(ch);
+  }
+  flush();
+  if (colors.size() < 2) return false;
+  *out = std::move(colors);
+  return true;
+}
 
 std::wstring WindowText(HWND hwnd) {
   int length = GetWindowTextLengthW(hwnd);
@@ -172,9 +236,27 @@ void SettingsWindow::BuildFields() {
   combo(1, L"Effect", {L"ASCII", L"Dither", L"Halftone"},
         [](const Preset& p) { return static_cast<float>(p.effect); },
         [](Preset& p, float v) { p.effect = static_cast<Effect>(static_cast<int>(v)); });
+  {
+    std::vector<const wchar_t*> names;
+    for (const NamedCharset& c : kCharsets) names.push_back(c.name);
+    names.push_back(L"Custom");
+    combo(1, L"Character set", std::move(names),
+          [](const Preset& p) {
+            for (size_t i = 0; i < std::size(kCharsets); ++i) {
+              if (p.charset == kCharsets[i].charset) return static_cast<float>(i);
+            }
+            return static_cast<float>(std::size(kCharsets));
+          },
+          [](Preset& p, float v) {
+            size_t i = static_cast<size_t>(v);
+            if (i < std::size(kCharsets)) p.charset = kCharsets[i].charset;
+          })
+        .enabled = isAscii;
+  }
   text(1, L"Characters", Kind::Text, &Preset::charset).enabled = isAscii;
   text(1, L"Font", Kind::Text, &Preset::font).enabled = isAscii;
   slider(1, L"Glyph size", 4.0f, 64.0f, 1.0f, 0, &Preset::cellSize).enabled = isAscii;
+  slider(1, L"Outlines", 0.0f, 1.0f, 0.01f, 2, &Preset::edges).enabled = isAscii;
   slider(1, L"Dither block", 1.0f, 16.0f, 1.0f, 0, &Preset::pixelScale).enabled = isDither;
   combo(1, L"Dither pattern", {L"Bayer", L"Blue noise"},
         [](const Preset& p) { return static_cast<float>(p.ditherPattern); },
@@ -184,46 +266,79 @@ void SettingsWindow::BuildFields() {
   slider(1, L"Screen angle", -90.0f, 90.0f, 1.0f, 0, &Preset::angle).enabled = isHalftone;
 
   // Colour
-  combo(2, L"Colours", {L"Two colours", L"From the source"},
+  auto isMode = [](ColorMode mode) { return [mode](const Preset& p) { return p.colorMode == mode; }; };
+  combo(2, L"Colours", {L"Single colour", L"From the picture", L"Grayscale", L"Gradient"},
         [](const Preset& p) { return static_cast<float>(p.colorMode); },
         [](Preset& p, float v) { p.colorMode = static_cast<ColorMode>(static_cast<int>(v)); });
-  color(2, L"Foreground", &Preset::foreground);
+  color(2, L"Foreground", &Preset::foreground).enabled = isMode(ColorMode::Mono);
   color(2, L"Background", &Preset::background);
-  slider(2, L"Brightness", -1.0f, 1.0f, 0.01f, 2, &Preset::brightness);
-  slider(2, L"Contrast", 0.0f, 4.0f, 0.01f, 2, &Preset::contrast);
-  slider(2, L"Gamma", 0.1f, 4.0f, 0.01f, 2, &Preset::gamma);
-  check(2, L"Invert", &Preset::invert);
+  {
+    std::vector<const wchar_t*> names;
+    for (const NamedPalette& n : kPalettes) names.push_back(n.name);
+    names.push_back(L"Custom");
+    combo(2, L"Gradient", std::move(names),
+          [](const Preset& p) {
+            for (size_t i = 0; i < std::size(kPalettes); ++i) {
+              if (PaletteText(PaletteColors(kPalettes[i])) == PaletteText(p.palette)) return static_cast<float>(i);
+            }
+            return static_cast<float>(std::size(kPalettes));
+          },
+          [](Preset& p, float v) {
+            size_t i = static_cast<size_t>(v);
+            if (i < std::size(kPalettes)) p.palette = PaletteColors(kPalettes[i]);
+          })
+        .enabled = isMode(ColorMode::Gradient);
+  }
+  {
+    Field f;
+    f.kind = Kind::Text;
+    f.page = 2;
+    f.label = L"Gradient colours";
+    f.getText = [](const Preset& p) { return PaletteText(p.palette); };
+    f.setText = [](Preset& p, const std::string& v) { ParsePaletteText(v, &p.palette); };  // keeps it if invalid
+    f.enabled = isMode(ColorMode::Gradient);
+    fields_.push_back(std::move(f));
+  }
+  slider(2, L"Saturation", 0.0f, 2.0f, 0.05f, 2, &Preset::saturation).enabled = isMode(ColorMode::Source);
+  slider(2, L"Cell background", 0.0f, 1.0f, 0.01f, 2, &Preset::cellBackground);
+  slider(2, L"Blend with picture", 0.0f, 1.0f, 0.01f, 2, &Preset::blend);
+
+  // Levels
+  slider(3, L"Brightness", -1.0f, 1.0f, 0.01f, 2, &Preset::brightness);
+  slider(3, L"Contrast", 0.0f, 4.0f, 0.01f, 2, &Preset::contrast);
+  slider(3, L"Gamma", 0.1f, 4.0f, 0.01f, 2, &Preset::gamma);
+  check(3, L"Invert", &Preset::invert);
 
   // Post
-  slider(3, L"Grain", 0.0f, 1.0f, 0.01f, 2, &Preset::grain);
-  slider(3, L"Scanlines", 0.0f, 1.0f, 0.01f, 2, &Preset::scanlines);
-  slider(3, L"Vignette", 0.0f, 1.0f, 0.01f, 2, &Preset::vignette);
-  slider(3, L"Bloom", 0.0f, 3.0f, 0.05f, 2, &Preset::bloom);
-  slider(3, L"Bloom threshold", 0.0f, 0.95f, 0.01f, 2, &Preset::bloomThreshold).enabled = [](const Preset& p) {
+  slider(4, L"Grain", 0.0f, 1.0f, 0.01f, 2, &Preset::grain);
+  slider(4, L"Scanlines", 0.0f, 1.0f, 0.01f, 2, &Preset::scanlines);
+  slider(4, L"Vignette", 0.0f, 1.0f, 0.01f, 2, &Preset::vignette);
+  slider(4, L"Bloom", 0.0f, 3.0f, 0.05f, 2, &Preset::bloom);
+  slider(4, L"Bloom threshold", 0.0f, 0.95f, 0.01f, 2, &Preset::bloomThreshold).enabled = [](const Preset& p) {
     return p.bloom > 0.0f;
   };
-  slider(3, L"CRT curvature", 0.0f, 1.0f, 0.01f, 2, &Preset::curvature);
-  slider(3, L"Colour fringing", 0.0f, 1.0f, 0.01f, 2, &Preset::chromatic);
-  slider(3, L"Aperture mask", 0.0f, 1.0f, 0.01f, 2, &Preset::mask);
+  slider(4, L"CRT curvature", 0.0f, 1.0f, 0.01f, 2, &Preset::curvature);
+  slider(4, L"Colour fringing", 0.0f, 1.0f, 0.01f, 2, &Preset::chromatic);
+  slider(4, L"Aperture mask", 0.0f, 1.0f, 0.01f, 2, &Preset::mask);
 
   // Mouse and pace
-  combo(4, L"Cursor", {L"No effect", L"Repel", L"Attract", L"Vortex"},
+  combo(5, L"Cursor", {L"No effect", L"Repel", L"Attract", L"Vortex"},
         [](const Preset& p) { return static_cast<float>(p.mouseMode); },
         [](Preset& p, float v) { p.mouseMode = static_cast<MouseMode>(static_cast<int>(v)); });
-  slider(4, L"Radius", 20.0f, 1200.0f, 10.0f, 0, &Preset::mouseRadius).enabled = hasMouse;
-  slider(4, L"Strength", 0.0f, 4.0f, 0.05f, 2, &Preset::mouseStrength).enabled = hasMouse;
-  slider(4, L"Spotlight", 0.0f, 2.0f, 0.05f, 2, &Preset::spotlight);
-  slider(4, L"Glow", 0.0f, 2.0f, 0.05f, 2, &Preset::glow);
-  check(4, L"Click ripples", &Preset::ripples);
-  slider(4, L"Ripple speed", 50.0f, 4000.0f, 50.0f, 0, &Preset::rippleSpeed).enabled = [](const Preset& p) {
+  slider(5, L"Radius", 20.0f, 1200.0f, 10.0f, 0, &Preset::mouseRadius).enabled = hasMouse;
+  slider(5, L"Strength", 0.0f, 4.0f, 0.05f, 2, &Preset::mouseStrength).enabled = hasMouse;
+  slider(5, L"Spotlight", 0.0f, 2.0f, 0.05f, 2, &Preset::spotlight);
+  slider(5, L"Glow", 0.0f, 2.0f, 0.05f, 2, &Preset::glow);
+  check(5, L"Click ripples", &Preset::ripples);
+  slider(5, L"Ripple speed", 50.0f, 4000.0f, 50.0f, 0, &Preset::rippleSpeed).enabled = [](const Preset& p) {
     return p.ripples;
   };
-  slider(4, L"Wake", 0.0f, 3.0f, 0.05f, 2, &Preset::trail);
-  slider(4, L"Wake fade (s)", 0.1f, 10.0f, 0.1f, 1, &Preset::trailDecay).enabled = [](const Preset& p) {
+  slider(5, L"Wake", 0.0f, 3.0f, 0.05f, 2, &Preset::trail);
+  slider(5, L"Wake fade (s)", 0.1f, 10.0f, 0.1f, 1, &Preset::trailDecay).enabled = [](const Preset& p) {
     return p.trail > 0.0f;
   };
-  intSlider(4, L"Frame rate", 5, 240, &Preset::fps);
-  intSlider(4, L"Idle frame rate", 1, 60, &Preset::idleFps);
+  intSlider(5, L"Frame rate", 5, 240, &Preset::fps);
+  intSlider(5, L"Idle frame rate", 1, 60, &Preset::idleFps);
 }
 
 // ------------------------------------------------------------------ window
@@ -730,6 +845,7 @@ void SettingsWindow::OnCommand(int id, int code, HWND control) {
             return;
           }
         }
+        ShowValues();
         Changed();
       }
       break;

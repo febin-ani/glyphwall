@@ -229,8 +229,18 @@ static void TestBlueNoise() {
   CHECK(worst <= 3);
 }
 
+static bool SamePalette(const std::vector<Rgb>& a, const std::vector<Rgb>& b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (HexColor(a[i]) != HexColor(b[i])) return false;
+  }
+  return true;
+}
+
 static bool SamePreset(const Preset& a, const Preset& b) {
-  return a.name == b.name && a.sourceType == b.sourceType && a.scene == b.scene && a.imagePath == b.imagePath &&
+  return SamePalette(a.palette, b.palette) && Near(a.saturation, b.saturation) &&
+         Near(a.cellBackground, b.cellBackground) && Near(a.edges, b.edges) && Near(a.blend, b.blend) &&
+         a.name == b.name && a.sourceType == b.sourceType && a.scene == b.scene && a.imagePath == b.imagePath &&
          Near(a.speed, b.speed) && a.effect == b.effect && a.charset == b.charset && a.font == b.font &&
          Near(a.cellSize, b.cellSize) && Near(a.pixelScale, b.pixelScale) && a.ditherPattern == b.ditherPattern &&
          Near(a.dotSize, b.dotSize) && Near(a.angle, b.angle) && Near(a.brightness, b.brightness) &&
@@ -298,6 +308,57 @@ static void TestPhaseESerializer() {
   CHECK(text.find("\"path\"") == std::string::npos);  // no path for procedural presets without one
 }
 
+static void TestPhaseFColour() {
+  Preset p;
+  std::string err;
+  // Defaults: single colour, the built-in gradient, nothing extra.
+  CHECK(p.colorMode == ColorMode::Mono);
+  CHECK(p.palette.size() == 5);
+  CHECK(Near(p.saturation, 1.0f) && Near(p.cellBackground, 0.0f) && Near(p.edges, 0.0f) && Near(p.blend, 0.0f));
+
+  // Mode names, including the spellings people are likely to type.
+  const char* grays[] = {"grayscale", "greyscale", "gray", "Grey"};
+  for (const char* name : grays) {
+    CHECK(ParsePreset(std::string(R"({"color": {"mode": ")") + name + R"("}})", &p, &err));
+    CHECK(p.colorMode == ColorMode::Grayscale);
+  }
+  const char* gradients[] = {"gradient", "palette", "multicolor", "multicolour"};
+  for (const char* name : gradients) {
+    CHECK(ParsePreset(std::string(R"({"color": {"mode": ")") + name + R"("}})", &p, &err));
+    CHECK(p.colorMode == ColorMode::Gradient);
+  }
+  CHECK(ParsePreset(R"({"color": {"mode": "colour"}})", &p, &err) && p.colorMode == ColorMode::Source);
+
+  // Palettes: hex strings, bad entries skipped, at most eight, at least two.
+  CHECK(ParsePreset(R"({"color": {"mode": "gradient", "palette": ["#000", "nope", 3, "#ff0000", "#fff"]}})", &p, &err));
+  CHECK(p.palette.size() == 3);
+  CHECK(HexColor(p.palette[1]) == "#ff0000");
+  CHECK(ParsePreset(R"({"color": {"palette": ["#000"]}})", &p, &err));
+  CHECK(p.palette.size() == 5);  // one colour is not a gradient: keep the default
+  CHECK(ParsePreset(R"({"color": {"palette": ["#000","#111","#222","#333","#444","#555","#666","#777","#888","#999"]}})",
+                    &p, &err));
+  CHECK(p.palette.size() == 8);
+  CHECK(HexColor(p.palette[7]) == "#777777");
+
+  // Clamping.
+  CHECK(ParsePreset(R"({"color": {"saturation": 9, "cellBackground": -1},
+                        "effect": {"edges": 2, "blend": -0.5}})", &p, &err));
+  CHECK(Near(p.saturation, 2.0f) && Near(p.cellBackground, 0.0f) && Near(p.edges, 1.0f) && Near(p.blend, 0.0f));
+
+  // Round trip through the writer.
+  Preset q;
+  q.colorMode = ColorMode::Gradient;
+  q.palette = {Rgb{0, 0, 0}, Rgb{1, 0, 0}, Rgb{1, 1, 0}, Rgb{1, 1, 1}};
+  q.saturation = 1.4f;
+  q.cellBackground = 0.6f;
+  q.edges = 0.35f;
+  q.blend = 0.25f;
+  CHECK(RoundTrips(q));
+  q.colorMode = ColorMode::Grayscale;
+  CHECK(RoundTrips(q));
+  CHECK(SerializePreset(q).find(R"("palette": ["#000000", "#ff0000", "#ffff00", "#ffffff"])") != std::string::npos);
+}
+
 static void TestBundledPresets(const std::filesystem::path& dir) {
   int count = 0;
   for (const auto& entry : std::filesystem::directory_iterator(dir)) {
@@ -334,6 +395,7 @@ int main(int argc, char** argv) {
   TestPhaseCMedia();
   TestPhaseDAppState();
   TestPhaseESerializer();
+  TestPhaseFColour();
   TestBundledPresets(argc > 1 ? argv[1] : "presets");
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
