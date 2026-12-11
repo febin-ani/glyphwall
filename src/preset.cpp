@@ -61,6 +61,7 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error) {
   std::string scene = Lower(source["scene"].AsString("flow"));
   if (scene == "plasma") p.scene = Scene::Plasma;
   else if (scene == "rain") p.scene = Scene::Rain;
+  else if (scene == "life") p.scene = Scene::Life;
   else p.scene = Scene::Flow;
   p.imagePath = source["path"].AsString("");
   p.speed = Clamp(source["speed"].AsNumber(p.speed), 0.0f, 10.0f);
@@ -116,6 +117,8 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error) {
   p.rippleSpeed = Clamp(mouse["rippleSpeed"].AsNumber(p.rippleSpeed), 50.0f, 4000.0f);
   p.spotlight = Clamp(mouse["spotlight"].AsNumber(p.spotlight), 0.0f, 2.0f);
   p.glow = Clamp(mouse["glow"].AsNumber(p.glow), 0.0f, 2.0f);
+  p.trail = Clamp(mouse["trail"].AsNumber(p.trail), 0.0f, 3.0f);
+  p.trailDecay = Clamp(mouse["trailDecay"].AsNumber(p.trailDecay), 0.1f, 10.0f);
 
   p.fps = static_cast<int>(Clamp(root["fps"].AsNumber(p.fps), 5.0f, 240.0f));
   p.idleFps = static_cast<int>(Clamp(root["idleFps"].AsNumber(p.idleFps), 1.0f, 60.0f));

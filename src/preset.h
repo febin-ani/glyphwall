@@ -5,7 +5,7 @@
 namespace glyphwall {
 
 enum class SourceType { Procedural = 0, Image = 1 };
-enum class Scene { Flow = 0, Plasma = 1, Rain = 2 };
+enum class Scene { Flow = 0, Plasma = 1, Rain = 2, Life = 3 };
 enum class Effect { Ascii = 0, Dither = 1, Halftone = 2 };
 enum class DitherPattern { Bayer = 0, BlueNoise = 1 };
 enum class ColorMode { Mono = 0, Source = 1 };
@@ -65,6 +65,8 @@ struct Preset {
   float rippleSpeed = 600.0f;  // logical px per second
   float spotlight = 0.35f;
   float glow = 0.5f;
+  float trail = 0.0f;       // strength of the persistent wake the cursor leaves; 0 is off
+  float trailDecay = 1.2f;  // seconds for the wake to fade to about a third
 
   // pacing
   int fps = 60;

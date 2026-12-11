@@ -1,0 +1,14 @@
+// Conway's Game of Life, one cell per glyph. Dead cells fade out slowly; drag the cursor across the desktop
+// to sow new life, and gliders drop in now and then so the board never freezes.
+{
+  "version": 1,
+  "name": "Game of Life",
+  "source": { "type": "procedural", "scene": "life", "speed": 1.0 },
+  "effect": { "type": "ascii", "charset": " .:-+*#@", "font": "Consolas", "cellSize": 14 },
+  "adjust": { "contrast": 1.0 },
+  "color":  { "mode": "mono", "foreground": "#7cf0d0", "background": "#04100d" },
+  "post":   { "grain": 0.03, "scanlines": 0.12, "vignette": 0.35, "bloom": 0.5, "bloomThreshold": 0.4 },
+  "mouse":  { "mode": "none", "radius": 160, "ripples": true, "spotlight": 0.0, "glow": 0.3, "trail": 0.6 },
+  "fps": 60,
+  "idleFps": 10
+}

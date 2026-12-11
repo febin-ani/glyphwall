@@ -1,0 +1,15 @@
+// Blue-noise dither over a slow flow field. The cursor leaves a glowing wake that drags the pattern along its
+// path and fades over a couple of seconds.
+{
+  "version": 1,
+  "name": "Ink trail",
+  "source": { "type": "procedural", "scene": "flow", "speed": 0.5 },
+  "effect": { "type": "dither", "pattern": "blue-noise", "pixelScale": 2 },
+  "adjust": { "contrast": 1.1, "brightness": -0.1 },
+  "color":  { "mode": "mono", "foreground": "#ffd9a8", "background": "#120b14" },
+  "post":   { "grain": 0.0, "scanlines": 0.0, "vignette": 0.3, "bloom": 0.7, "bloomThreshold": 0.35 },
+  "mouse":  { "mode": "none", "radius": 220, "ripples": true, "spotlight": 0.0, "glow": 0.5,
+              "trail": 1.6, "trailDecay": 2.0 },
+  "fps": 60,
+  "idleFps": 10
+}

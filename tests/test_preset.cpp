@@ -126,6 +126,19 @@ static void TestPhaseAEffects() {
   CHECK(p.ditherPattern == DitherPattern::Bayer);
 }
 
+static void TestPhaseBSimulations() {
+  Preset p;
+  std::string err;
+  CHECK(ParsePreset("{}", &p, &err));
+  CHECK(p.trail == 0.0f && Near(p.trailDecay, 1.2f));
+  CHECK(ParsePreset(R"({"source": {"scene": "LIFE"}, "mouse": {"trail": 1.5, "trailDecay": 0}})", &p, &err));
+  CHECK(p.scene == Scene::Life);
+  CHECK(Near(p.trail, 1.5f));
+  CHECK(Near(p.trailDecay, 0.1f));
+  CHECK(ParsePreset(R"({"mouse": {"trail": 99, "trailDecay": 99}})", &p, &err));
+  CHECK(p.trail == 3.0f && p.trailDecay == 10.0f);
+}
+
 static void TestBlueNoise() {
   const int size = 32;
   std::vector<uint16_t> ranks = MakeBlueNoise(size);
@@ -189,6 +202,7 @@ int main(int argc, char** argv) {
   TestPresetDefaultsAndClamping();
   TestPhaseAEffects();
   TestBlueNoise();
+  TestPhaseBSimulations();
   TestBundledPresets(argc > 1 ? argv[1] : "presets");
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
