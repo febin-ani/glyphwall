@@ -1,74 +1,79 @@
 # Glyphwall
 
-A free, open-source live wallpaper for Windows 10 and 11 that renders your desktop background as real-time
-ASCII art, ordered dither and film grain on the GPU, and reacts to your mouse.
+[![build](https://github.com/febin-ani/glyphwall/actions/workflows/build.yml/badge.svg)](https://github.com/febin-ani/glyphwall/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/febin-ani/glyphwall?include_prereleases&sort=semver)](https://github.com/febin-ani/glyphwall/releases)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 
-![Phosphor, Amber rain, Newsprint dither and Spectrum blocks presets, each reacting to the cursor and a click ripple](docs/screenshots.png)
+A free, open-source live wallpaper for Windows 10 and 11. It draws your desktop background as real-time ASCII art,
+dither, halftone or a CRT terminal on the GPU, and it reacts to your mouse.
 
-> **Status: pre-alpha (v0.1).** The engine builds and its shader has been checked in a browser port, but it has
-> not yet been run on real Windows hardware. Expect rough edges, especially desktop embedding on Windows 11 24H2.
-> See [Testing status](#testing-status).
+![Phosphor: green ASCII over a flowing field, drawn behind the desktop icons](docs/screenshots/phosphor.jpg)
 
-## What works
+| | |
+| --- | --- |
+| ![CRT terminal: amber ASCII with screen curvature, colour fringing and bloom](docs/screenshots/crt.jpg) | ![Neon gradient: a five-colour gradient with ASCII outlines](docs/screenshots/gradient.jpg) |
+| **CRT terminal:** curvature, fringing, aperture mask, bloom | **Neon gradient:** gradient colour and `- \| / \` outlines |
+| ![Halftone press: black dots on paper on a 45 degree screen](docs/screenshots/halftone.jpg) | ![Game of Life drawn in ASCII with fading afterglow](docs/screenshots/life.jpg) |
+| **Halftone press:** print dots on a rotated screen | **Game of Life:** the cursor sows new life |
+| ![Ink trail: blue-noise dither with the cursor's wake dragged through it](docs/screenshots/ink-trail.jpg) | ![Blue noise: organic one-bit dither in pale blue](docs/screenshots/blue-noise.jpg) |
+| **Ink trail:** the cursor leaves a fading wake | **Blue noise:** grain without the crosshatch |
 
-- Draws behind the desktop icons (WorkerW embedding, classic and 24H2 layouts), across all monitors, with a
-  different preset on each monitor if you like. Glyph sizes follow each monitor's own DPI.
-- A settings window (tray, then Settings) edits every preset field with sliders, drop-downs and colour pickers,
-  showing each change on the desktop as you make it.
-- Effects: ASCII with any monospace font and any charset; one-bit dither with a 4x4 Bayer or blue-noise
-  pattern; halftone dots on a rotatable screen; contrast, gamma, invert.
-- Colour: a single colour on a background, the picture's own colours (with saturation), grayscale, or a
-  gradient of 2 to 8 colours mapped by brightness. Cells can take a darkened copy of the colour beneath them as
-  their background, the classic colour-ASCII look.
-- Images and videos: "blend" mixes in the picture itself, and ASCII fades into the picture by itself as glyphs
-  shrink below about 10 px, so the smallest sizes look like the image or video.
+All screenshots are the real app on Windows 11 24H2, captured at 1920x1080.
+
+> **Status: pre-alpha (v0.1).** It has been run on one Windows 11 24H2 PC with a single monitor. Windows 10, real
+> multi-monitor setups and mixed DPI are untested. Expect rough edges and please [report them](https://github.com/febin-ani/glyphwall/issues/new/choose).
+
+## Download
+
+Get `glyphwall-<version>-windows-x64.zip` from [Releases](https://github.com/febin-ani/glyphwall/releases), unzip it
+anywhere and run `glyphwall.exe`. Nothing is installed: there is no installer and no admin prompt, and it needs no
+runtime. Quitting from the tray puts your normal wallpaper back. Builds are not code-signed yet, so SmartScreen may ask
+you to confirm the first run.
+
+## Features
+
+**Looks**
+- ASCII in any monospace font with any character set, from darkest to brightest.
+- One-bit dither with a 4x4 Bayer or a blue-noise pattern.
+- Halftone dots on a rotatable screen.
 - ASCII outlines: edges in the picture are drawn with `-`, `|`, `/` and `\` along their direction.
-- Post: CRT barrel curvature, chromatic fringing, RGB aperture-grille mask, bloom, animated film grain,
-  scanlines, vignette.
-- Sources: four procedural scenes (flow field, plasma, falling glyph rain, Conway's Game of Life), any image
-  (PNG, JPEG, BMP, TIFF), animated GIFs, or any video Windows can play (MP4, MOV, WMV and so on), looping
-  silently. Playback pauses whenever the wallpaper does.
-- Game of Life: one board cell per glyph or dither block, with fading afterglow. The cursor sows new life where
-  it passes, and gliders drop in now and then so the board never freezes.
-- Mouse: repel, attract or vortex warp, spotlight, glow, click ripples, and a persistent wake that drags the
-  picture along the cursor's path and fades over a few seconds. Only reacts over bare desktop, never steals
-  clicks from icons or apps.
-- Power: auto-pauses for fullscreen apps and games, presentation mode, battery saver, lock screen and Remote
-  Desktop; caps at 30 fps on battery; drops to an idle frame rate after 30 s without mouse movement.
-- Tray menu, Win+Alt+W to pause, start with Windows, Explorer-restart and GPU-reset recovery.
+- Levels: brightness, contrast, gamma, invert.
+
+**Colour**
+- A single colour on a background, the picture's own colours (with saturation), grayscale, or a gradient of 2 to 8
+  colours mapped by brightness.
+- Cells can take a darkened copy of the colour beneath them as their background, the classic colour-ASCII look.
+- "Blend" mixes in the picture itself. Below about 10 px glyphs fade into the picture by themselves, so the
+  smallest sizes look like the image or video.
+
+**Post effects**
+- CRT barrel curvature, chromatic fringing, RGB aperture-grille mask.
+- Bloom, animated film grain, scanlines, vignette.
+
+**Sources**
+- Four procedural scenes: flow field, plasma, falling glyph rain, and Conway's Game of Life (one board cell per
+  glyph, with fading afterglow and gliders that drop in so the board never freezes).
+- Any image (PNG, JPEG, BMP, TIFF), animated GIFs, or any video Windows can play (MP4, MOV, WMV and so on), looping
+  silently.
+
+**Mouse**
+- Repel, attract or vortex warp, spotlight, glow and click ripples.
+- A wake that drags the picture along the cursor's path and fades over a few seconds.
+- Reacts only over bare desktop and never takes clicks from icons or apps. No global hooks.
+
+**Desktop**
+- Draws behind the desktop icons (classic and Windows 11 24H2 layouts), across all monitors, with a different preset
+  on each monitor if you like. Glyph sizes follow each monitor's DPI.
+- A settings window edits every preset field with sliders, drop-downs and colour pickers, and shows each change on the
+  desktop as you make it.
 - Hot reload: edit a preset or the shader in any editor and the desktop updates on save.
+- Tray menu, Win+Alt+W to pause, start with Windows, and recovery after Explorer restarts or the GPU resets.
 
-Try the look in a browser first: open [`docs/preview.html`](docs/preview.html) (a WebGL port of the v0.1
-shader; it does not have halftone, blue noise or the CRT and bloom post effects yet).
-
-## Build
-
-Requirements: Windows 10 SDK and CMake 3.20 or later. Output is a single `glyphwall.exe` with `shaders\` and
-`presets\` folders next to it.
-
-**Visual Studio 2022**
-
-```
-cmake -S . -B build -A x64
-cmake --build build --config Release
-build\Release\glyphwall.exe
-```
-
-**MinGW-w64 cross-compile from Linux**
-
-```
-sudo apt install g++-mingw-w64-x86-64-posix
-cmake -S . -B build-mingw -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
-cmake --build build-mingw
-```
-
-**Unit tests** (portable, run anywhere)
-
-```
-cmake -S tests -B build-tests
-cmake --build build-tests
-ctest --test-dir build-tests --output-on-failure
-```
+**Power**
+- Pauses for fullscreen apps and games, presentation mode, battery saver, the lock screen and Remote Desktop.
+- Caps at 30 fps on battery and drops to an idle frame rate after 30 s without mouse movement.
+- About a quarter of an integrated GPU at 60 fps (AMD Radeon iGPU) and under 1% CPU.
 
 ## Use
 
@@ -88,6 +93,25 @@ Run `glyphwall.exe`. It lives in the notification area; right-click (or left-cli
 Quitting restores your normal wallpaper.
 
 ## Presets
+
+Twelve presets come with Glyphwall. Pick one from the tray menu, or press Next preset to cycle through them.
+
+| Preset | Look |
+| --- | --- |
+| Phosphor | Green ASCII on a flow field |
+| Amber rain | Falling glyph rain in amber, vortex mouse |
+| Newsprint dither | Bayer dither on plasma, off-white on near-black |
+| Spectrum blocks | Block characters (`░▒▓█`) in the scene's own colours |
+| CRT terminal | Amber ASCII with curvature, fringing, mask and bloom |
+| Halftone press | Black halftone dots on paper |
+| Blue noise | Pale blue blue-noise dither with bloom |
+| Game of Life | Conway's Life in ASCII; the cursor's wake sows new cells |
+| Ink trail | Warm blue-noise dither with a long cursor wake |
+| Neon gradient | Five-colour gradient with ASCII outlines |
+| Photo ASCII (`.example`) | Your own picture as colour ASCII: set the path and rename to `.glyph` |
+| Video ASCII (`.example`) | Your own video as colour ASCII: set the path and rename to `.glyph` |
+
+### Preset files
 
 Presets are JSON files with the `.glyph` extension in `%APPDATA%\Glyphwall\presets`. The bundled ones are copied
 there on first run; your edits are never overwritten. Comments (`//`) and trailing commas are allowed. Every
@@ -144,6 +168,40 @@ Your choices are kept in `%APPDATA%\Glyphwall\state.json`: `preset` for every mo
 monitor's device name (such as `\\.\DISPLAY2`) to its own preset. A monitor whose preset was deleted falls back
 to the default.
 
+## Build from source
+
+Requirements: Windows 10 SDK and CMake 3.20 or later. Output is a single `glyphwall.exe` with `shaders\` and
+`presets\` folders next to it.
+
+**Visual Studio 2022**
+
+```
+cmake -S . -B build -A x64
+cmake --build build --config Release
+build\Release\glyphwall.exe
+```
+
+**MinGW-w64 cross-compile from Linux**
+
+```
+sudo apt install g++-mingw-w64-x86-64-posix
+cmake -S . -B build-mingw -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build-mingw
+```
+
+**Unit tests** (portable, run anywhere)
+
+```
+cmake -S tests -B build-tests
+cmake --build build-tests
+ctest --test-dir build-tests --output-on-failure
+```
+
+### Browser preview
+
+[`docs/preview.html`](docs/preview.html) is a WebGL port of the v0.1 shader for trying the four original presets
+without Windows. It does not have halftone, blue noise, the CRT and bloom post effects or the newer colour modes yet.
+
 ## How it works
 
 ```
@@ -177,7 +235,7 @@ hook is installed. The wallpaper window is disabled and returns `HTTRANSPARENT`,
 | HLSL syntax (DXC) | Both entry points compile |
 | Unit tests (JSON reader, preset parsing and writing, colour modes and palettes, blue noise, GIF timing, state file, bundled presets) | 174 checks pass; every bundled preset survives a save unchanged |
 | MinGW-w64 native build on Windows (WinLibs GCC 16) | Builds with no warnings |
-| MSVC build | Runs in CI on push (`.github/workflows/build.yml`) |
+| MSVC build | Runs in CI on every pull request and push to `main`; release zips are MSVC builds |
 | Running on Windows 11 24H2 (AMD Radeon iGPU, 1536x864) | Draws behind the icons; Phosphor, CRT terminal, Halftone press, Blue noise, Game of Life and Ink trail checked by screenshot; a test GIF (partial frames, transparency, disposal) and a test H.264 MP4 play and loop correctly; mouse repel and spotlight respond; about 23-27% of the iGPU at 60 fps, under 1% CPU |
 | Per-monitor presets | Checked on one screen split into three surfaces with `GLYPHWALL_SPLIT_MONITORS=3` (Phosphor, CRT terminal and Game of Life side by side) |
 | Settings window | Checked at 125% scaling: live glyph size, effect and curvature changes; Save as new; closing without saving restores the file's look and leaves the file untouched |
@@ -187,11 +245,20 @@ hook is installed. The wallpaper window is disabled and returns `HTTRANSPARENT`,
 ## Roadmap
 
 Done: halftone, blue-noise dither, CRT and bloom; the cursor wake and the Game of Life scene; video and animated
-GIF sources; per-monitor presets; the settings window. Next: real multi-monitor and Windows 10 testing, an
-installer, and bringing the new effects to the browser preview.
+GIF sources; per-monitor presets; the settings window; colour modes, gradients, picture blending and ASCII
+outlines; tagged releases with a Windows zip.
+
+Next: testing on Windows 10, real multiple monitors and mixed DPI; dark mode for the settings window; a signed
+build and an installer; and bringing the newer effects to the browser preview.
 
 To try the per-monitor code on a single screen, start Glyphwall with the environment variable
 `GLYPHWALL_SPLIT_MONITORS` set to 2, 3 or 4: each monitor is split into that many side-by-side surfaces.
+
+## Contributing
+
+Bug reports are most useful with your Windows build, GPU, monitor setup and the preset you were using; the
+[bug form](https://github.com/febin-ani/glyphwall/issues/new?template=bug_report.yml) asks for these. Pull requests
+must pass both CI builds (MSVC and MinGW-w64) and the unit tests. Pushing a `v*` tag builds and publishes a release.
 
 ## Licence
 
