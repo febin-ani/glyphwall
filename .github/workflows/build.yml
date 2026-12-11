@@ -27,7 +27,7 @@ jobs:
           cmake -S tests -B build-tests -A x64
           cmake --build build-tests --config Release
           ctest --test-dir build-tests -C Release --output-on-failure
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: glyphwall-windows-x64
           path: |
