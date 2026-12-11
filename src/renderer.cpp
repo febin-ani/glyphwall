@@ -3,6 +3,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <utility>
 #include <vector>
@@ -227,7 +228,7 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
     return false;
   }
   UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_ENABLE_STRICTNESS;
-  ComPtr<ID3DBlob> vsBlob, psBlob, postBlob, trailBlob, lifeBlob, log;
+  ComPtr<ID3DBlob> vsBlob, psBlob, postBlob, trailBlob, lifeBlob, edgeBlob, log;
   auto compile = [&](const char* entry, const char* target, ComPtr<ID3DBlob>* blob) {
     log.Reset();
     return D3DCompile(source.data(), source.size(), "glyphwall.hlsl", nullptr, nullptr, entry, target, flags, 0,
@@ -238,6 +239,7 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
   if (SUCCEEDED(hr)) hr = compile("PostMain", "ps_5_0", &postBlob);
   if (SUCCEEDED(hr)) hr = compile("TrailMain", "ps_5_0", &trailBlob);
   if (SUCCEEDED(hr)) hr = compile("LifeMain", "ps_5_0", &lifeBlob);
+  if (SUCCEEDED(hr)) hr = compile("EdgeMain", "ps_5_0", &edgeBlob);
   if (FAILED(hr)) {
     if (errors) {
       *errors = log ? FromUtf8(std::string(static_cast<const char*>(log->GetBufferPointer()),
@@ -248,7 +250,7 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
   }
 
   ComPtr<ID3D11VertexShader> vs;
-  ComPtr<ID3D11PixelShader> ps, post, trail, life;
+  ComPtr<ID3D11PixelShader> ps, post, trail, life, edge;
   hr = device_->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &vs);
   if (SUCCEEDED(hr)) {
     hr = device_->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &ps);
@@ -262,6 +264,9 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
   if (SUCCEEDED(hr)) {
     hr = device_->CreatePixelShader(lifeBlob->GetBufferPointer(), lifeBlob->GetBufferSize(), nullptr, &life);
   }
+  if (SUCCEEDED(hr)) {
+    hr = device_->CreatePixelShader(edgeBlob->GetBufferPointer(), edgeBlob->GetBufferSize(), nullptr, &edge);
+  }
   if (FAILED(hr)) {
     if (errors) *errors = L"creating shader objects failed";
     return false;
@@ -271,6 +276,7 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
   postShader_ = post;
   trailShader_ = trail;
   lifeShader_ = life;
+  edgeShader_ = edge;
   return true;
 }
 
@@ -396,6 +402,20 @@ void Renderer::RunSimulationPass(PingPong* target, ID3D11PixelShader* shader) {
   target->current = next;
 }
 
+void Renderer::RunCellPass(PingPong* target, ID3D11PixelShader* shader, ID3D11ShaderResourceView* trail) {
+  ID3D11ShaderResourceView* none[4] = {};
+  context_->PSSetShaderResources(4, 4, none);  // t7 may still hold this target from the last frame
+  ID3D11RenderTargetView* rtv = target->rtv[0].Get();
+  context_->OMSetRenderTargets(1, &rtv, nullptr);
+  D3D11_VIEWPORT viewport{0, 0, static_cast<float>(target->width), static_cast<float>(target->height), 0, 1};
+  context_->RSSetViewports(1, &viewport);
+  context_->PSSetShaderResources(4, 1, &trail);
+  context_->PSSetShader(shader, nullptr, 0);
+  context_->Draw(3, 0);
+  context_->PSSetShaderResources(4, 1, none);
+  context_->OMSetRenderTargets(0, nullptr, nullptr);
+}
+
 void Renderer::UploadConstants(const FrameConstants& constants) {
   D3D11_MAPPED_SUBRESOURCE mapped;
   if (SUCCEEDED(context_->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
@@ -447,8 +467,18 @@ bool Renderer::Render(const std::vector<SurfaceFrame>& frames) {
     bool stepLife = runLife && (frame.sim.stepLife || s->lifeNeedsSeed);
     c.lifeReset = s->lifeNeedsSeed ? 1.0f : 0.0f;
 
+    // Outlines: one texel per glyph cell, so the edge search runs once per cell rather than once per pixel.
+    bool runEdges = frame.sim.edges && edgeShader_ && c.cellW > 0.0f && c.cellH > 0.0f &&
+                    EnsurePingPong(&s->edges, static_cast<UINT>(std::ceil(w / c.cellW)),
+                                   static_cast<UINT>(std::ceil(h / c.cellH)), DXGI_FORMAT_R16_FLOAT, &created);
+    if (!runEdges) c.edges = 0.0f;
+
     UploadConstants(c);
     if (runTrail) RunSimulationPass(&s->trail, trailShader_.Get());
+    if (runEdges) {
+      RunCellPass(&s->edges, edgeShader_.Get(),
+                  runTrail ? s->trail.srv[s->trail.current].Get() : blankSrv_.Get());
+    }
     if (stepLife) {
       RunSimulationPass(&s->life, lifeShader_.Get());
       s->lifeNeedsSeed = false;
@@ -459,14 +489,16 @@ bool Renderer::Render(const std::vector<SurfaceFrame>& frames) {
     D3D11_VIEWPORT viewport{c.origin[0], c.origin[1], c.resolution[0], c.resolution[1], 0, 1};
     context_->RSSetViewports(1, &viewport);
     context_->PSSetShader(pixelShader_.Get(), nullptr, 0);
-    ID3D11ShaderResourceView* inputs[6] = {
+    ID3D11ShaderResourceView* inputs[8] = {
         s->atlas.Get(),
         s->image ? s->image.Get() : blankSrv_.Get(),
         blueNoiseSrv_.Get(),
         nullptr,  // t3, the scene, is this pass's target
         runTrail ? s->trail.srv[s->trail.current].Get() : blankSrv_.Get(),
-        runLife ? s->life.srv[s->life.current].Get() : blankSrv_.Get()};
-    context_->PSSetShaderResources(0, 6, inputs);
+        runLife ? s->life.srv[s->life.current].Get() : blankSrv_.Get(),
+        nullptr,  // t6, simulation input
+        runEdges ? s->edges.srv[0].Get() : blankSrv_.Get()};
+    context_->PSSetShaderResources(0, 8, inputs);
     context_->Draw(3, 0);
 
     anyBloom = anyBloom || c.bloom > 0.0f;
@@ -474,8 +506,8 @@ bool Renderer::Render(const std::vector<SurfaceFrame>& frames) {
   }
 
   // Pass 2, per surface: CRT, bloom and film effects into the back buffer.
-  ID3D11ShaderResourceView* none[4] = {};
-  context_->PSSetShaderResources(3, 3, none);
+  ID3D11ShaderResourceView* none[5] = {};
+  context_->PSSetShaderResources(3, 5, none);
   ID3D11RenderTargetView* rtv = rtv_.Get();
   context_->OMSetRenderTargets(1, &rtv, nullptr);
   const float black[4] = {0, 0, 0, 1};

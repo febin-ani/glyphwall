@@ -1,13 +1,16 @@
 // Copy this file to "photo-ascii.glyph" and point "path" at any PNG, JPEG, BMP or GIF. Animated GIFs play,
 // looping; "speed" in "source" sets their playback rate.
 // Relative paths are resolved against %APPDATA%\Glyphwall\presets.
+// "mode" in "color" can be "source" (the photo's own colours), "grayscale", "mono" or "gradient" (with "palette").
+// "cellBackground" fills each cell with the colour beneath it; "blend" in "effect" mixes in the photo itself, and
+// below about 10 px glyphs fade into the photo by themselves.
 {
   "version": 1,
   "name": "Photo ASCII",
   "source": { "type": "image", "path": "C:\\Users\\Public\\Pictures\\wallpaper.jpg" },
   "effect": { "type": "ascii", "charset": " .'`^\",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$", "font": "Consolas", "cellSize": 10 },
   "adjust": { "contrast": 1.2, "gamma": 1.0 },
-  "color":  { "mode": "source", "background": "#000000" },
+  "color":  { "mode": "source", "background": "#000000", "saturation": 1.1, "cellBackground": 0.35 },
   "post":   { "grain": 0.03, "scanlines": 0.08, "vignette": 0.2 },
   "mouse":  { "mode": "repel", "radius": 180, "strength": 1.0, "ripples": true, "spotlight": 0.4, "glow": 0.2 },
   "fps": 30,
