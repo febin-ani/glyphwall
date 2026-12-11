@@ -1,0 +1,14 @@
+// Green terminal ASCII over a slow flow field. The cursor pushes the field away; clicks send ripples.
+{
+  "version": 1,
+  "name": "Phosphor",
+  "source": { "type": "procedural", "scene": "flow", "speed": 1.0 },
+  "effect": { "type": "ascii", "charset": " .:-=+*#%@", "font": "Consolas", "cellSize": 14 },
+  "adjust": { "brightness": 0.0, "contrast": 1.25, "gamma": 1.0, "invert": false },
+  "color":  { "mode": "mono", "foreground": "#39ff7a", "background": "#030a05" },
+  "post":   { "grain": 0.06, "scanlines": 0.18, "vignette": 0.35 },
+  "mouse":  { "mode": "repel", "radius": 200, "strength": 1.0, "ripples": true, "rippleSpeed": 650,
+              "spotlight": 0.35, "glow": 0.6 },
+  "fps": 60,
+  "idleFps": 10
+}

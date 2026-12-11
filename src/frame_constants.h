@@ -1,0 +1,56 @@
+#pragma once
+// Must match `cbuffer Frame` in shaders/glyphwall.hlsl, field for field (HLSL 16-byte packing rules).
+#include <cstdint>
+
+namespace glyphwall {
+
+constexpr int kMaxRipples = 16;
+
+struct FrameConstants {
+  float resolution[2];  // render target size in px
+  float time;           // seconds, wrapped
+  float cellW;          // glyph cell width in px
+
+  float cellH;          // glyph cell height in px
+  float glyphCount;
+  float effect;         // 0 ascii, 1 dither
+  float colorMode;      // 0 mono, 1 source
+
+  float mouse[2];       // cursor in px, render-target space
+  float mouseActive;    // 0..1, eased; 0 when the cursor is over an app window
+  float mouseRadius;    // px
+
+  float mouseStrength;
+  float mouseMode;      // 0 none, 1 repel, 2 attract, 3 vortex
+  float spotlight;
+  float rippleSpeed;    // px per second
+
+  float foreground[4];
+  float background[4];
+
+  float brightness;
+  float contrast;
+  float gamma;
+  float invert;
+
+  float grain;
+  float scanlines;
+  float vignette;
+  float speed;
+
+  float sourceMode;     // 0 procedural, 1 image
+  float scene;          // 0 flow, 1 plasma, 2 rain
+  float pixelScale;     // px
+  float rippleCount;
+
+  float imageSize[2];
+  float glow;
+  float rippleLife;     // seconds
+
+  float ripples[kMaxRipples][4];  // xy px, z start time, w strength
+};
+
+static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffers must be a multiple of 16 bytes");
+static_assert(sizeof(FrameConstants) == 160 + 16 * kMaxRipples, "layout drifted from the HLSL cbuffer");
+
+}  // namespace glyphwall

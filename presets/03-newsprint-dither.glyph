@@ -1,0 +1,13 @@
+// One-bit ordered dither over plasma, like an old Mac screen. The cursor pulls the pattern in.
+{
+  "version": 1,
+  "name": "Newsprint dither",
+  "source": { "type": "procedural", "scene": "plasma", "speed": 0.6 },
+  "effect": { "type": "dither", "pixelScale": 3 },
+  "adjust": { "contrast": 1.0 },
+  "color":  { "mode": "mono", "foreground": "#f2efe6", "background": "#16140f" },
+  "post":   { "grain": 0.03, "scanlines": 0.0, "vignette": 0.25 },
+  "mouse":  { "mode": "attract", "radius": 260, "strength": 1.2, "ripples": true, "spotlight": 0.0, "glow": 0.2 },
+  "fps": 60,
+  "idleFps": 10
+}

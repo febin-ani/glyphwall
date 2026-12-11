@@ -1,0 +1,13 @@
+// Amber falling-glyph columns. The cursor swirls the columns (vortex).
+{
+  "version": 1,
+  "name": "Amber rain",
+  "source": { "type": "procedural", "scene": "rain", "speed": 1.0 },
+  "effect": { "type": "ascii", "charset": " .,:;i1tfLCG08@", "font": "Consolas", "cellSize": 16 },
+  "adjust": { "contrast": 1.1, "gamma": 0.9 },
+  "color":  { "mode": "mono", "foreground": "#ffb000", "background": "#0b0600" },
+  "post":   { "grain": 0.05, "scanlines": 0.22, "vignette": 0.4 },
+  "mouse":  { "mode": "vortex", "radius": 240, "strength": 0.8, "ripples": true, "spotlight": 0.5, "glow": 0.5 },
+  "fps": 30,
+  "idleFps": 10
+}

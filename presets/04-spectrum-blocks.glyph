@@ -1,0 +1,13 @@
+// Full-colour block characters over the flow field. The cursor lights up a spotlight.
+{
+  "version": 1,
+  "name": "Spectrum blocks",
+  "source": { "type": "procedural", "scene": "flow", "speed": 1.4 },
+  "effect": { "type": "ascii", "charset": " \u2591\u2592\u2593\u2588", "font": "Consolas", "cellSize": 12 },
+  "adjust": { "contrast": 1.3, "gamma": 1.1 },
+  "color":  { "mode": "source", "foreground": "#ffffff", "background": "#05050a" },
+  "post":   { "grain": 0.04, "scanlines": 0.1, "vignette": 0.3 },
+  "mouse":  { "mode": "repel", "radius": 160, "strength": 0.7, "ripples": true, "spotlight": 0.8, "glow": 0.3 },
+  "fps": 60,
+  "idleFps": 10
+}

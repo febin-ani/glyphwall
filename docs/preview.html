@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glyphwall preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #bar { position: fixed; left: 12px; bottom: 12px; display: flex; gap: 8px; align-items: center;
+         font: 12px/1.2 Consolas, "Courier New", monospace; color: #ccc; background: rgba(0,0,0,.6);
+         padding: 6px 10px; border-radius: 6px; }
+  select { font: inherit; background: #111; color: #eee; border: 1px solid #444; border-radius: 4px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="bar">
+  <label for="preset">Preset</label>
+  <select id="preset"></select>
+  <span>move the mouse, click for ripples</span>
+</div>
+<script>
+// Browser port of shaders/glyphwall.hlsl, for previewing presets without Windows.
+// Keep the GLSL below in step with the HLSL: same uniforms, same maths.
+'use strict';
+
+// Mirrors presets/*.glyph (fields the preview uses).
+const PRESETS = {
+  'Phosphor': { scene: 0, speed: 1.0, effect: 0, charset: ' .:-=+*#%@', cellSize: 14, pixelScale: 3,
+    brightness: 0, contrast: 1.25, gamma: 1.0, invert: 0, colorMode: 0, fg: '#39ff7a', bg: '#030a05',
+    grain: 0.06, scanlines: 0.18, vignette: 0.35, mouseMode: 1, radius: 200, strength: 1.0,
+    rippleSpeed: 650, spotlight: 0.35, glow: 0.6 },
+  'Amber rain': { scene: 2, speed: 1.0, effect: 0, charset: ' .,:;i1tfLCG08@', cellSize: 16, pixelScale: 3,
+    brightness: 0, contrast: 1.1, gamma: 0.9, invert: 0, colorMode: 0, fg: '#ffb000', bg: '#0b0600',
+    grain: 0.05, scanlines: 0.22, vignette: 0.4, mouseMode: 3, radius: 240, strength: 0.8,
+    rippleSpeed: 600, spotlight: 0.5, glow: 0.5 },
+  'Newsprint dither': { scene: 1, speed: 0.6, effect: 1, charset: ' #', cellSize: 14, pixelScale: 3,
+    brightness: 0, contrast: 1.0, gamma: 1.0, invert: 0, colorMode: 0, fg: '#f2efe6', bg: '#16140f',
+    grain: 0.03, scanlines: 0.0, vignette: 0.25, mouseMode: 2, radius: 260, strength: 1.2,
+    rippleSpeed: 600, spotlight: 0.0, glow: 0.2 },
+  'Spectrum blocks': { scene: 0, speed: 1.4, effect: 0, charset: ' ░▒▓█', cellSize: 12, pixelScale: 3,
+    brightness: 0, contrast: 1.3, gamma: 1.1, invert: 0, colorMode: 1, fg: '#ffffff', bg: '#05050a',
+    grain: 0.04, scanlines: 0.1, vignette: 0.3, mouseMode: 1, radius: 160, strength: 0.7,
+    rippleSpeed: 600, spotlight: 0.8, glow: 0.3 },
+};
+
+const VS = `#version 300 es
+void main() {
+  vec2 uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec2 resolution; uniform float time; uniform float cellW;
+uniform float cellH; uniform float glyphCount; uniform float effect; uniform float colorMode;
+uniform vec2 mouse; uniform float mouseActive; uniform float mouseRadius;
+uniform float mouseStrength; uniform float mouseMode; uniform float spotlight; uniform float rippleSpeed;
+uniform vec4 foreground; uniform vec4 background;
+uniform float brightness; uniform float contrast; uniform float gammaValue; uniform float invert;
+uniform float grain; uniform float scanlines; uniform float vignette; uniform float speed;
+uniform float scene; uniform float pixelScale; uniform float rippleCount;
+uniform float glow; uniform float rippleLife;
+uniform vec4 ripples[16];
+uniform sampler2D glyphAtlas;
+out vec4 fragColor;
+const float PI = 3.14159265;
+
+float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float valueNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i), b = hash21(i + vec2(1, 0)), c = hash21(i + vec2(0, 1)), d = hash21(i + vec2(1, 1));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; ++i) { v += a * valueNoise(p); p = vec2(1.6 * p.x + 1.2 * p.y, -1.2 * p.x + 1.6 * p.y); a *= 0.5; }
+  return v;
+}
+float sceneFlow(vec2 p, float t) {
+  vec2 uv = p / resolution.y * 3.0;
+  vec2 warp = vec2(fbm(uv + vec2(0.0, t * 0.05)), fbm(uv + vec2(5.2, 1.3) - t * 0.04));
+  float v = fbm(uv + 2.0 * warp + t * 0.03);
+  return clamp((v - 0.22) * 2.0, 0.0, 1.0);
+}
+float scenePlasma(vec2 p, float t) {
+  vec2 uv = p / resolution.y * 6.0;
+  vec2 orbit = vec2(sin(t * 0.3), cos(t * 0.4)) * 3.0;
+  float v = sin(uv.x + t) + sin((uv.y + t) * 0.7) + sin((uv.x + uv.y + t) * 0.5) + sin(length(uv - vec2(6.0, 3.0) + orbit) * 1.3);
+  return clamp(0.5 + v * 0.125, 0.0, 1.0);
+}
+float sceneRain(vec2 p, float t) {
+  float col = floor(p.x / cellW); float row = p.y / cellH; float rows = resolution.y / cellH;
+  float rate = 0.35 + hash21(vec2(col, 3.1)) * 0.9;
+  float head = fract(t * rate * 0.12 + hash21(vec2(col, 7.7))) * (rows + 40.0) - 20.0;
+  float behind = head - row;
+  float tail = 2.5 + 7.0 * hash21(vec2(col, 1.9));
+  float trail = behind >= 0.0 ? exp(-behind / tail) : 0.0;
+  float flicker = hash21(vec2(col, floor(row) + floor(t * 8.0)));
+  float headGlow = behind >= 0.0 && behind < 1.0 ? 0.35 : 0.0;
+  return clamp(smoothstep(0.12, 1.0, trail) * (0.7 + 0.3 * flicker) + headGlow, 0.0, 1.0);
+}
+vec3 palette(float v) { return 0.5 + 0.5 * cos(2.0 * PI * (v + vec3(0.0, 0.10, 0.20))); }
+
+void mouseField(vec2 c, out vec2 disp, out float boost, out float nearCursor) {
+  disp = vec2(0); boost = 0.0;
+  vec2 d = c - mouse; float dist = length(d);
+  vec2 dir = dist > 0.001 ? d / dist : vec2(0);
+  float fall = (1.0 - smoothstep(0.0, mouseRadius, dist)) * mouseActive;
+  nearCursor = fall;
+  float push = fall * fall * (3.0 - 2.0 * fall) * mouseStrength * mouseRadius * 0.7;
+  if (abs(mouseMode - 1.0) < 0.5) disp += dir * min(push, dist * 0.95);
+  else if (abs(mouseMode - 2.0) < 0.5) disp -= dir * push * 0.5;
+  else if (abs(mouseMode - 3.0) < 0.5) disp += vec2(-dir.y, dir.x) * push * 0.8;
+  boost += spotlight * fall * 0.6;
+  float ringWidth = max(cellH, 8.0) * 2.5;
+  for (int i = 0; i < 16; ++i) {
+    if (float(i) >= rippleCount) break;
+    vec4 r = ripples[i];
+    float age = time - r.z;
+    if (age < 0.0 || age > rippleLife) continue;
+    vec2 rd = c - r.xy; float rdist = length(rd);
+    vec2 rdir = rdist > 0.001 ? rd / rdist : vec2(0);
+    float x = (rdist - age * rippleSpeed) / ringWidth;
+    float ring = exp(-x * x) * (1.0 - age / rippleLife) * r.w;
+    disp += rdir * ring * ringWidth * 0.6;
+    boost += ring * 0.35;
+  }
+}
+float adjustLevels(float l) {
+  l = clamp((l - 0.5) * contrast + 0.5 + brightness, 0.0, 1.0);
+  l = pow(l, gammaValue);
+  return invert > 0.5 ? 1.0 - l : l;
+}
+float glyphCoverage(vec2 pix, float lum) {
+  float idx = clamp(floor(lum * (glyphCount - 1.0) + 0.5), 0.0, glyphCount - 1.0);
+  vec2 cell = vec2(cellW, cellH);
+  vec2 local = pix - floor(pix / cell) * cell;
+  ivec2 texel = ivec2(idx * cellW + min(local.x, cellW - 1.0), min(local.y, cellH - 1.0));
+  return texelFetch(glyphAtlas, texel, 0).r;
+}
+const float BAYER4[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
+float bayerThreshold(vec2 blockId) { ivec2 m = ivec2(blockId) & 3; return (BAYER4[m.y * 4 + m.x] + 0.5) / 16.0; }
+vec3 postProcess(vec3 col, vec2 pix) {
+  float n = hash21(pix + fract(time * 7.3) * 317.0) - 0.5;
+  col += n * grain;
+  col *= 1.0 - scanlines * step(mod(floor(pix.y), 3.0), 0.5);
+  vec2 v = pix / resolution - 0.5;
+  col *= 1.0 - vignette * clamp(dot(v, v) * 2.2, 0.0, 1.0);
+  return clamp(col, 0.0, 1.0);
+}
+void main() {
+  vec2 pix = vec2(gl_FragCoord.x, resolution.y - gl_FragCoord.y);  // y down, like SV_Position
+  float t = time * speed;
+  bool ascii = effect < 0.5;
+  vec2 block = ascii ? vec2(cellW, cellH) : vec2(pixelScale);
+  vec2 blockId = floor(pix / block);
+  vec2 center = (blockId + 0.5) * block;
+  vec2 disp; float boost; float nearCursor;
+  mouseField(center, disp, boost, nearCursor);
+  vec2 p = center - disp;
+  float lum = scene < 0.5 ? sceneFlow(p, t) : (scene < 1.5 ? scenePlasma(p, t) : sceneRain(p, t));
+  vec3 src = palette(lum);
+  lum = clamp(adjustLevels(lum) + boost, 0.0, 1.0);
+  float coverage = ascii ? glyphCoverage(pix, lum) : step(bayerThreshold(blockId), lum);
+  vec3 ink = colorMode > 0.5 ? clamp(src * 1.15 + boost * 0.3, 0.0, 1.0) : foreground.rgb;
+  vec3 col = mix(background.rgb, ink, coverage);
+  col += foreground.rgb * glow * nearCursor * nearCursor * 0.18;
+  fragColor = vec4(postProcess(col, pix), 1.0);
+}`;
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { antialias: false });
+if (!gl) document.body.textContent = 'WebGL2 is not available.';
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+gl.bindVertexArray(gl.createVertexArray());
+const U = {};
+for (let i = 0, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i < n; ++i) {
+  const name = gl.getActiveUniform(prog, i).name.replace('[0]', '');
+  U[name] = gl.getUniformLocation(prog, name);
+}
+
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+let preset, atlas = { cellW: 8, cellH: 16, count: 2 };
+const atlasTex = gl.createTexture();
+
+// Same job as src/glyph_atlas.cpp: one row of glyph cells, coverage in the red channel.
+function bakeAtlas(charset, cellSize) {
+  const px = Math.round(cellSize * dpr);
+  const glyphs = Array.from(charset);
+  const c2 = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const font = `${px}px Consolas, "Cascadia Mono", "DejaVu Sans Mono", "Courier New", monospace`;
+  c2.font = font;
+  const cellW = Math.max(1, Math.round(c2.measureText('M').width));
+  const m = c2.measureText('\u2588');
+  const cellH = Math.max(1, Math.round(Math.max(px * 1.17, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent)));
+  c2.canvas.width = cellW * glyphs.length;
+  c2.canvas.height = cellH;
+  c2.font = font;
+  c2.fillStyle = '#000'; c2.fillRect(0, 0, c2.canvas.width, cellH);
+  c2.fillStyle = '#fff'; c2.textBaseline = 'alphabetic'; c2.textAlign = 'center';
+  const baseline = (cellH - (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent)) / 2 + m.actualBoundingBoxAscent;
+  glyphs.forEach((g, i) => c2.fillText(g, i * cellW + cellW / 2, baseline));
+  const rgba = c2.getImageData(0, 0, c2.canvas.width, cellH).data;
+  const red = new Uint8Array(c2.canvas.width * cellH);
+  for (let i = 0; i < red.length; ++i) red[i] = rgba[i * 4];
+  gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, c2.canvas.width, cellH, 0, gl.RED, gl.UNSIGNED_BYTE, red);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  atlas = { cellW, cellH, count: glyphs.length };
+}
+
+function hex(h) { const v = parseInt(h.slice(1), 16); return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255, 1]; }
+
+function applyPreset(name) {
+  preset = PRESETS[name];
+  bakeAtlas(preset.charset, preset.cellSize);
+}
+
+const select = document.getElementById('preset');
+for (const name of Object.keys(PRESETS)) select.add(new Option(name, name));
+const wanted = new URLSearchParams(location.search).get('preset');
+if (wanted && PRESETS[wanted]) select.value = wanted;
+select.onchange = () => applyPreset(select.value);
+applyPreset(select.value);
+
+const start = performance.now();
+const frozen = parseFloat(new URLSearchParams(location.search).get('t'));  // ?t=12 freezes time
+const now = () => Number.isFinite(frozen) ? frozen : (performance.now() - start) / 1000;
+const mouse = { x: -1e4, y: -1e4, inside: false, active: 0 };
+const ripples = [];
+canvas.addEventListener('pointermove', e => { mouse.x = e.clientX * dpr; mouse.y = e.clientY * dpr; mouse.inside = true; });
+canvas.addEventListener('pointerleave', () => { mouse.inside = false; });
+canvas.addEventListener('pointerdown', e => {
+  ripples.push({ x: e.clientX * dpr, y: e.clientY * dpr, t: now(), s: e.button === 2 ? 0.6 : 1 });
+  if (ripples.length > 16) ripples.shift();
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+let last = performance.now();
+function frame() {
+  const t = now(), dt = Math.min(0.1, (performance.now() - last) / 1000); last = performance.now();
+  const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+  mouse.active += ((mouse.inside ? 1 : 0) - mouse.active) * Math.min(1, dt * 6);
+  while (ripples.length && t - ripples[0].t > 2.5) ripples.shift();
+  const p = preset;
+  gl.uniform2f(U.resolution, w, h); gl.uniform1f(U.time, t);
+  gl.uniform1f(U.cellW, atlas.cellW); gl.uniform1f(U.cellH, atlas.cellH); gl.uniform1f(U.glyphCount, atlas.count);
+  gl.uniform1f(U.effect, p.effect); gl.uniform1f(U.colorMode, p.colorMode);
+  gl.uniform2f(U.mouse, mouse.x, mouse.y); gl.uniform1f(U.mouseActive, mouse.active);
+  gl.uniform1f(U.mouseRadius, p.radius * dpr); gl.uniform1f(U.mouseStrength, p.strength);
+  gl.uniform1f(U.mouseMode, p.mouseMode); gl.uniform1f(U.spotlight, p.spotlight); gl.uniform1f(U.rippleSpeed, p.rippleSpeed * dpr);
+  gl.uniform4fv(U.foreground, hex(p.fg)); gl.uniform4fv(U.background, hex(p.bg));
+  gl.uniform1f(U.brightness, p.brightness); gl.uniform1f(U.contrast, p.contrast); gl.uniform1f(U.gammaValue, p.gamma); gl.uniform1f(U.invert, p.invert);
+  gl.uniform1f(U.grain, p.grain); gl.uniform1f(U.scanlines, p.scanlines); gl.uniform1f(U.vignette, p.vignette); gl.uniform1f(U.speed, p.speed);
+  gl.uniform1f(U.scene, p.scene); gl.uniform1f(U.pixelScale, Math.max(1, Math.round(p.pixelScale * dpr)));
+  gl.uniform1f(U.glow, p.glow); gl.uniform1f(U.rippleLife, 2.5);
+  const r = new Float32Array(64);
+  ripples.forEach((q, i) => r.set([q.x, q.y, q.t, q.s], i * 4));
+  gl.uniform4fv(U.ripples, r); gl.uniform1f(U.rippleCount, ripples.length);
+  gl.uniform1i(U.glyphAtlas, 0);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
