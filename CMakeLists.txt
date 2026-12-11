@@ -16,6 +16,8 @@ add_executable(glyphwall WIN32
   src/glyph_atlas.cpp
   src/blue_noise.cpp
   src/image_source.cpp
+  src/animation.cpp
+  src/video_source.cpp
   src/power_monitor.cpp
   src/tray.cpp
   src/preset.cpp
@@ -33,6 +35,7 @@ target_compile_definitions(glyphwall PRIVATE
 
 target_link_libraries(glyphwall PRIVATE
   d3d11 dxgi d3dcompiler windowscodecs ole32 shell32 user32 gdi32 advapi32 wtsapi32 uuid
+  mfplat mfreadwrite mfuuid
 )
 
 if(MSVC)

@@ -57,7 +57,7 @@ bool Renderer::Init() {
   life_ = PingPong{};
   lifeNeedsSeed_ = true;
   atlasSrv_.Reset();
-  imageSrv_.Reset();
+  ClearImage();
 
   UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
 #ifdef GLYPHWALL_D3D_DEBUG
@@ -286,15 +286,44 @@ bool Renderer::SetGlyphAtlas(const GlyphAtlas& atlas) {
   return true;
 }
 
-bool Renderer::SetImage(const ImageData& image) {
-  auto srv = MakeTexture(device_.Get(), image.width, image.height, DXGI_FORMAT_B8G8R8A8_UNORM,
-                         image.bgra.data(), image.width * 4);
-  if (!srv) return false;
-  imageSrv_ = srv;
+bool Renderer::SetImage(const ImageData& image) { return SetImage(image.bgra.data(), image.width, image.height); }
+
+bool Renderer::SetImage(const uint8_t* bgra, UINT width, UINT height) {
+  if (!device_ || !bgra || width == 0 || height == 0) return false;
+  if (!imageTexture_ || width != imageWidth_ || height != imageHeight_) {
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA data{bgra, width * 4, 0};
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11ShaderResourceView> srv;
+    HRESULT hr = device_->CreateTexture2D(&desc, &data, &texture);
+    if (SUCCEEDED(hr)) hr = device_->CreateShaderResourceView(texture.Get(), nullptr, &srv);
+    if (FAILED(hr)) {
+      LogHr(L"Creating the source image texture", hr);
+      return false;
+    }
+    imageTexture_ = texture;
+    imageSrv_ = srv;
+    imageWidth_ = width;
+    imageHeight_ = height;
+    return true;
+  }
+  context_->UpdateSubresource(imageTexture_.Get(), 0, nullptr, bgra, width * 4, 0);
   return true;
 }
 
-void Renderer::ClearImage() { imageSrv_.Reset(); }
+void Renderer::ClearImage() {
+  imageSrv_.Reset();
+  imageTexture_.Reset();
+  imageWidth_ = imageHeight_ = 0;
+}
 
 void Renderer::ResetSimulations() {
   trail_ = PingPong{};

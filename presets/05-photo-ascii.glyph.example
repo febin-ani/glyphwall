@@ -1,4 +1,5 @@
-// Copy this file to "photo-ascii.glyph" and point "path" at any PNG, JPEG or BMP.
+// Copy this file to "photo-ascii.glyph" and point "path" at any PNG, JPEG, BMP or GIF. Animated GIFs play,
+// looping; "speed" in "source" sets their playback rate.
 // Relative paths are resolved against %APPDATA%\Glyphwall\presets.
 {
   "version": 1,

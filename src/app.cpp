@@ -1,11 +1,13 @@
 #include "app.h"
 
+#include <mfapi.h>
 #include <shellapi.h>
 #include <wtsapi32.h>
 
 #include <algorithm>
 #include <cmath>
 
+#include "animation.h"
 #include "image_source.h"
 #include "json.h"
 #include "log.h"
@@ -28,6 +30,8 @@ constexpr double kTimeWrap = 4096.0;   // keeps shader time precise; ripples old
 constexpr double kIdleAfter = 30.0;    // seconds without cursor movement before dropping to idleFps
 constexpr float kRippleLife = 2.5f;    // seconds
 constexpr uint32_t kMaxImageSide = 4096;
+constexpr uint32_t kMaxVideoSide = 1920;          // decoded video is scaled to fit; ASCII never needs more
+constexpr size_t kMaxAnimationBytes = 384u << 20;  // all GIF frames together
 constexpr double kLifeRate = 10.0;     // Game of Life generations per second at speed 1
 
 float WrapTime(double t) { return static_cast<float>(std::fmod(t, kTimeWrap)); }
@@ -94,6 +98,8 @@ bool App::Init(HINSTANCE instance) {
     MessageBoxW(nullptr, L"Glyphwall needs a Direct3D 11 capable GPU.", L"Glyphwall", MB_ICONERROR);
     return false;
   }
+  mediaStarted_ = SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE));
+  if (!mediaStarted_) Log(L"Media Foundation is unavailable; video presets will fall back to procedural scenes");
   shaderPath_ = ExeDir() + L"\\shaders\\glyphwall.hlsl";
   ReloadShaders();
 
@@ -223,17 +229,52 @@ void App::ApplyCurrentPresetResources() {
   RebuildAtlas();
   imageLoaded_ = false;
   renderer_.ClearImage();
+  video_.reset();
+  videoFrame_ = VideoFrame{};
+  animation_ = Animation{};
+  animationFrame_ = -1;
+  mediaTime_ = 0.0;
+
+  std::wstring mediaPath = ResolvePath(PresetDir(), FromUtf8(preset_.imagePath));
+  std::wstring error;
   if (preset_.sourceType == SourceType::Image) {
-    std::wstring imagePath = ResolvePath(PresetDir(), FromUtf8(preset_.imagePath));
-    ImageData image;
-    std::wstring error;
-    if (LoadImageFile(imagePath, kMaxImageSide, &image, &error) && renderer_.SetImage(image)) {
+    Animation loaded;
+    if (LoadAnimation(mediaPath, kMaxImageSide, kMaxAnimationBytes, &loaded, &error) &&
+        renderer_.SetImage(loaded.frames[0])) {
       imageLoaded_ = true;
-      imageSize_[0] = static_cast<float>(image.width);
-      imageSize_[1] = static_cast<float>(image.height);
+      animationFrame_ = 0;
+      imageSize_[0] = static_cast<float>(loaded.frames[0].width);
+      imageSize_[1] = static_cast<float>(loaded.frames[0].height);
+      if (loaded.frames.size() > 1) {
+        Log(L"Animated image: " + std::to_wstring(loaded.frames.size()) + L" frames");
+        animation_ = std::move(loaded);
+      }
     } else {
-      Log(L"Image source " + imagePath + L": " + error + L"; using the procedural scene");
+      Log(L"Image source " + mediaPath + L": " + error + L"; using the procedural scene");
     }
+  } else if (preset_.sourceType == SourceType::Video) {
+    auto player = std::make_unique<VideoPlayer>();
+    if (!mediaStarted_) {
+      Log(L"Video source " + mediaPath + L": Media Foundation is unavailable; using the procedural scene");
+    } else if (player->Open(mediaPath, kMaxVideoSide, &error)) {
+      video_ = std::move(player);  // frames arrive in AdvanceMedia; the scene shows until the first one
+    } else {
+      Log(L"Video source " + mediaPath + L": " + error + L"; using the procedural scene");
+    }
+  }
+}
+
+void App::AdvanceMedia(float dt) {
+  mediaTime_ += static_cast<double>(dt) * preset_.speed;
+  if (animation_.frames.size() > 1) {
+    int frame = FrameAtTime(animation_.delays, mediaTime_);
+    if (frame != animationFrame_ && renderer_.SetImage(animation_.frames[frame])) animationFrame_ = frame;
+  }
+  if (video_ && video_->Acquire(mediaTime_, &videoFrame_) &&
+      renderer_.SetImage(videoFrame_.bgra.data(), videoFrame_.width, videoFrame_.height)) {
+    imageLoaded_ = true;
+    imageSize_[0] = static_cast<float>(videoFrame_.width);
+    imageSize_[1] = static_cast<float>(videoFrame_.height);
   }
 }
 
@@ -293,7 +334,8 @@ double App::Now() const {
 int App::CurrentFps(double now) const {
   int fps = preset_.fps;
   if (powerState_.onBattery) fps = std::min(fps, 30);
-  bool idle = now - lastMove_ > kIdleAfter && ripples_.empty();
+  // Videos and GIFs keep their own frame rate; only scenes slow down when the desktop is idle.
+  bool idle = now - lastMove_ > kIdleAfter && ripples_.empty() && !HasMotionSource();
   if (idle) fps = std::min(fps, preset_.idleFps);
   return std::max(1, fps);
 }
@@ -361,12 +403,16 @@ void App::Housekeeping(double now) {
   if (!presetPath.empty() && LastWriteTime(presetPath) != presetMtime_) ApplyPreset(presetIndex_);
   if (LastWriteTime(shaderPath_) != shaderMtime_) ReloadShaders();
 
+  std::wstring videoError;
+  if (video_ && video_->Failed(&videoError)) Log(L"Video playback stopped: " + videoError);
+
   UpdateTooltip();
 }
 
 void App::RenderFrame(double now) {
   float dt = static_cast<float>(std::min(0.1, now - lastFrame_));
   lastFrame_ = now;
+  AdvanceMedia(dt);
 
   // Cursor: tracked globally, but it only shapes the wallpaper while it is over bare desktop.
   POINT cursor{};
@@ -554,6 +600,8 @@ void App::Shutdown() {
   Log(L"Shutting down");
   tray_.Remove();
   DestroyRenderWindow();
+  video_.reset();
+  if (mediaStarted_) MFShutdown();
   RestoreWallpaper();
   UnregisterHotKey(control_, kHotkeyPause);
   WTSUnRegisterSessionNotification(control_);

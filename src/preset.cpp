@@ -57,7 +57,7 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error) {
 
   const json::Value& source = root["source"];
   std::string type = Lower(source["type"].AsString("procedural"));
-  p.sourceType = type == "image" ? SourceType::Image : SourceType::Procedural;
+  p.sourceType = type == "image" ? SourceType::Image : type == "video" ? SourceType::Video : SourceType::Procedural;
   std::string scene = Lower(source["scene"].AsString("flow"));
   if (scene == "plasma") p.scene = Scene::Plasma;
   else if (scene == "rain") p.scene = Scene::Rain;
@@ -65,7 +65,7 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error) {
   else p.scene = Scene::Flow;
   p.imagePath = source["path"].AsString("");
   p.speed = Clamp(source["speed"].AsNumber(p.speed), 0.0f, 10.0f);
-  if (p.sourceType == SourceType::Image && p.imagePath.empty()) p.sourceType = SourceType::Procedural;
+  if (p.sourceType != SourceType::Procedural && p.imagePath.empty()) p.sourceType = SourceType::Procedural;
 
   const json::Value& effect = root["effect"];
   std::string effectType = Lower(effect["type"].AsString("ascii"));

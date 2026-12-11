@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string>
 
+#include "../src/animation.h"
 #include "../src/blue_noise.h"
 #include "../src/json.h"
 #include "../src/preset.h"
@@ -139,6 +140,30 @@ static void TestPhaseBSimulations() {
   CHECK(p.trail == 3.0f && p.trailDecay == 10.0f);
 }
 
+static void TestPhaseCMedia() {
+  Preset p;
+  std::string err;
+  CHECK(ParsePreset(R"({"source": {"type": "video", "path": "clip.mp4", "speed": 0.5}})", &p, &err));
+  CHECK(p.sourceType == SourceType::Video && p.imagePath == "clip.mp4" && Near(p.speed, 0.5f));
+  CHECK(ParsePreset(R"({"source": {"type": "video"}})", &p, &err));
+  CHECK(p.sourceType == SourceType::Procedural);  // no path: fall back
+
+  CHECK(Near(static_cast<float>(GifDelaySeconds(0)), 0.1f));
+  CHECK(Near(static_cast<float>(GifDelaySeconds(1)), 0.1f));
+  CHECK(Near(static_cast<float>(GifDelaySeconds(4)), 0.04f));
+
+  std::vector<double> delays = {0.1, 0.2, 0.3};  // loop is 0.6 s
+  CHECK(FrameAtTime(delays, 0.0) == 0);
+  CHECK(FrameAtTime(delays, 0.099) == 0);
+  CHECK(FrameAtTime(delays, 0.1) == 1);
+  CHECK(FrameAtTime(delays, 0.35) == 2);
+  CHECK(FrameAtTime(delays, 0.65) == 0);   // wrapped
+  CHECK(FrameAtTime(delays, 600.25) == 1); // long-running
+  CHECK(FrameAtTime(delays, -0.05) == 2);  // negative wraps backwards
+  CHECK(FrameAtTime({}, 1.0) == 0);
+  CHECK(FrameAtTime({0.0, 0.0}, 1.0) == 0);
+}
+
 static void TestBlueNoise() {
   const int size = 32;
   std::vector<uint16_t> ranks = MakeBlueNoise(size);
@@ -203,6 +228,7 @@ int main(int argc, char** argv) {
   TestPhaseAEffects();
   TestBlueNoise();
   TestPhaseBSimulations();
+  TestPhaseCMedia();
   TestBundledPresets(argc > 1 ? argv[1] : "presets");
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

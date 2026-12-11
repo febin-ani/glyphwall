@@ -3,15 +3,18 @@
 
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "desktop_host.h"
 #include "glyph_atlas.h"
+#include "image_source.h"
 #include "power_monitor.h"
 #include "preset.h"
 #include "renderer.h"
 #include "tray.h"
+#include "video_source.h"
 
 namespace glyphwall {
 
@@ -46,6 +49,8 @@ class App {
 
   void Housekeeping(double now);
   void RenderFrame(double now);
+  void AdvanceMedia(float dt);
+  bool HasMotionSource() const { return video_ != nullptr || animation_.frames.size() > 1; }
   int CurrentFps(double now) const;
   void WaitUntil(double target);
 
@@ -77,6 +82,12 @@ class App {
   std::wstring pendingPresetName_;  // from state.json, applied after the list loads
   GlyphAtlas atlas_;
   bool imageLoaded_ = false;
+  bool mediaStarted_ = false;              // Media Foundation is up
+  Animation animation_;                    // animated GIF frames (empty for still images)
+  int animationFrame_ = -1;
+  std::unique_ptr<VideoPlayer> video_;
+  VideoFrame videoFrame_;                  // last frame shown; its buffer is recycled
+  double mediaTime_ = 0.0;                 // playback clock: advances only while frames are drawn
   float imageSize_[2] = {1, 1};
   float dpiScale_ = 1.0f;
 

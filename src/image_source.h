@@ -15,4 +15,16 @@ struct ImageData {
 // Images larger than `maxSide` on either side are scaled down to fit.
 bool LoadImageFile(const std::wstring& path, uint32_t maxSide, ImageData* out, std::wstring* error);
 
+// A still image or a decoded animated GIF: every frame fully composited, as it should appear on screen.
+struct Animation {
+  std::vector<ImageData> frames;
+  std::vector<double> delays;  // seconds, one per frame
+};
+
+// Loads any image LoadImageFile can. Animated GIFs give all their frames, honouring frame offsets, transparency
+// and disposal. Frames are scaled down so that no side exceeds `maxSide` and all frames together fit in
+// `maxBytes`. Other formats give one frame.
+bool LoadAnimation(const std::wstring& path, uint32_t maxSide, size_t maxBytes, Animation* out,
+                   std::wstring* error);
+
 }  // namespace glyphwall
