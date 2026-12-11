@@ -37,18 +37,34 @@ void Tray::SetTooltip(const std::wstring& text) {
   Shell_NotifyIconW(NIM_MODIFY, &data_);
 }
 
-UINT Tray::ShowMenu(const TrayMenuState& state) {
-  HMENU presets = CreatePopupMenu();
-  for (size_t i = 0; i < state.presets.size() && i < 200; ++i) {
-    UINT flags = MF_STRING | (static_cast<int>(i) == state.currentPreset ? MF_CHECKED : 0);
-    AppendMenuW(presets, flags, kCmdPresetFirst + i, state.presets[i].c_str());
+namespace {
+
+HMENU PresetMenu(const std::vector<std::wstring>& presets, int current, UINT firstCommand) {
+  HMENU menu = CreatePopupMenu();
+  for (size_t i = 0; i < presets.size() && i < kMaxMenuPresets; ++i) {
+    UINT flags = MF_STRING | (static_cast<int>(i) == current ? MF_CHECKED : 0);
+    AppendMenuW(menu, flags, firstCommand + i, presets[i].c_str());
   }
-  if (state.presets.empty()) AppendMenuW(presets, MF_STRING | MF_GRAYED, 0, L"(no presets found)");
+  if (presets.empty()) AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"(no presets found)");
+  return menu;
+}
+
+}  // namespace
+
+UINT Tray::ShowMenu(const TrayMenuState& state) {
+  HMENU presets = PresetMenu(state.presets, state.currentPreset, kCmdPresetFirst);
+  bool several = state.monitors.size() > 1;
 
   HMENU menu = CreatePopupMenu();
   AppendMenuW(menu, MF_STRING, kCmdPause, state.paused ? L"Resume\tWin+Alt+W" : L"Pause\tWin+Alt+W");
   AppendMenuW(menu, MF_STRING, kCmdNextPreset, L"Next preset");
-  AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(presets), L"Presets");
+  AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(presets),
+              several ? L"Presets (all monitors)" : L"Presets");
+  for (size_t m = 0; several && m < state.monitors.size() && m < kMaxMenuMonitors; ++m) {
+    HMENU sub = PresetMenu(state.presets, state.monitors[m].currentPreset,
+                           kCmdMonitorPresetFirst + static_cast<UINT>(m) * kMaxMenuPresets);
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), state.monitors[m].label.c_str());
+  }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kCmdEditPreset, L"Edit current preset...");
   AppendMenuW(menu, MF_STRING, kCmdOpenPresets, L"Open presets folder");
@@ -67,7 +83,7 @@ UINT Tray::ShowMenu(const TrayMenuState& state) {
   UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0,
                             data_.hWnd, nullptr);
   PostMessageW(data_.hWnd, WM_NULL, 0, 0);
-  DestroyMenu(menu);  // also destroys the submenu
+  DestroyMenu(menu);  // also destroys the submenus
   return cmd;
 }
 

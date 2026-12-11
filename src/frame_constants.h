@@ -7,7 +7,7 @@ namespace glyphwall {
 constexpr int kMaxRipples = 16;
 
 struct FrameConstants {
-  float resolution[2];  // render target size in px
+  float resolution[2];  // this surface's size in px
   float time;           // seconds, wrapped
   float cellW;          // glyph cell width in px
 
@@ -16,7 +16,7 @@ struct FrameConstants {
   float effect;         // 0 ascii, 1 dither, 2 halftone
   float colorMode;      // 0 mono, 1 source
 
-  float mouse[2];       // cursor in px, render-target space
+  float mouse[2];       // cursor in px, relative to this surface
   float mouseActive;    // 0..1, eased; 0 when the cursor is over an app window
   float mouseRadius;    // px
 
@@ -68,10 +68,13 @@ struct FrameConstants {
   float lifeCell[2];    // Game of Life cell size in px
   float lifeGrid[2];    // board size in cells
 
+  float origin[2];      // this surface's top-left in render-target px
+  float targetSize[2];  // whole render target in px
+
   float ripples[kMaxRipples][4];  // xy px, z start time, w strength
 };
 
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffers must be a multiple of 16 bytes");
-static_assert(sizeof(FrameConstants) == 240 + 16 * kMaxRipples, "layout drifted from the HLSL cbuffer");
+static_assert(sizeof(FrameConstants) == 256 + 16 * kMaxRipples, "layout drifted from the HLSL cbuffer");
 
 }  // namespace glyphwall

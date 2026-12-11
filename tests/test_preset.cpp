@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../src/animation.h"
+#include "../src/app_state.h"
 #include "../src/blue_noise.h"
 #include "../src/json.h"
 #include "../src/preset.h"
@@ -164,6 +165,38 @@ static void TestPhaseCMedia() {
   CHECK(FrameAtTime({0.0, 0.0}, 1.0) == 0);
 }
 
+static void TestPhaseDAppState() {
+  AppState empty = ParseAppState("");
+  CHECK(empty.preset.empty() && empty.mouse && empty.monitors.empty());
+  CHECK(ParseAppState("not json").mouse);
+
+  // v0.1 state files have no "monitors" and still load.
+  AppState old = ParseAppState(R"({"preset": "02-amber-rain.glyph", "mouse": false})");
+  CHECK(old.preset == "02-amber-rain.glyph" && !old.mouse && old.monitors.empty());
+
+  AppState s;
+  s.preset = "01-phosphor.glyph";
+  s.mouse = false;
+  s.monitors["\\\\.\\DISPLAY2"] = "06-crt \"terminal\".glyph";
+  s.monitors["\\\\.\\DISPLAY3"] = "caf\xc3\xa9.glyph";
+  AppState back = ParseAppState(SerializeAppState(s));
+  CHECK(back.preset == s.preset);
+  CHECK(back.mouse == false);
+  CHECK(back.monitors == s.monitors);  // backslashes, quotes and UTF-8 survive the round trip
+
+  std::vector<std::string> files = {"01-phosphor.glyph", "06-crt-terminal.glyph"};
+  AppState pick;
+  pick.preset = "01-PHOSPHOR.glyph";
+  pick.monitors["B"] = "06-crt-terminal.glyph";
+  pick.monitors["C"] = "deleted.glyph";
+  CHECK(PresetForMonitor(pick, "A", files) == "01-phosphor.glyph");      // default, case-insensitive
+  CHECK(PresetForMonitor(pick, "B", files) == "06-crt-terminal.glyph");  // its own choice
+  CHECK(PresetForMonitor(pick, "C", files) == "01-phosphor.glyph");      // own choice gone: default
+  pick.preset = "gone.glyph";
+  CHECK(PresetForMonitor(pick, "A", files) == "01-phosphor.glyph");      // default gone: first file
+  CHECK(PresetForMonitor(pick, "A", {}).empty());
+}
+
 static void TestBlueNoise() {
   const int size = 32;
   std::vector<uint16_t> ranks = MakeBlueNoise(size);
@@ -229,6 +262,7 @@ int main(int argc, char** argv) {
   TestBlueNoise();
   TestPhaseBSimulations();
   TestPhaseCMedia();
+  TestPhaseDAppState();
   TestBundledPresets(argc > 1 ? argv[1] : "presets");
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

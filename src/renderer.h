@@ -4,7 +4,9 @@
 #include <windows.h>
 #include <wrl/client.h>
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "frame_constants.h"
 
@@ -20,6 +22,16 @@ struct SimulationStep {
   bool stepLife = false;  // advance the board one generation this frame
 };
 
+// One surface's part of a frame: usually one monitor, with its own look.
+struct SurfaceFrame {
+  int surface = 0;
+  RECT rect{};  // where it goes, in render-target pixels
+  FrameConstants constants{};
+  SimulationStep sim;
+};
+
+// Draws every wallpaper surface into one swap chain that covers the virtual screen. Each surface owns its glyph
+// atlas, source image and simulation state; they share the device, shaders and the scene target.
 class Renderer {
  public:
   // Creates the D3D11 device (hardware, else WARP). Feature level 11_0 is required.
@@ -32,30 +44,31 @@ class Renderer {
   bool HasTarget() const { return swapChain_ != nullptr; }
   void Resize(UINT width, UINT height);
 
-  // Compiles VSMain, PSMain and PostMain from the file. Keeps the previous shaders on failure and returns the compiler log.
+  // Compiles VSMain, PSMain, PostMain, TrailMain and LifeMain from the file. Keeps the previous shaders on
+  // failure and returns the compiler log.
   bool LoadShaders(const std::wstring& path, std::wstring* errors);
   bool HasShaders() const { return pixelShader_ != nullptr; }
 
-  bool SetGlyphAtlas(const GlyphAtlas& atlas);
-  // Uploads the source image. Reuses the texture while the size stays the same, so it is cheap enough for every
-  // frame of a video or animated GIF.
-  bool SetImage(const ImageData& image);
-  bool SetImage(const uint8_t* bgra, UINT width, UINT height);
-  void ClearImage();
+  // Sets how many surfaces there are. Drops every surface's resources; upload them again afterwards.
+  void SetSurfaceCount(int count);
+  int SurfaceCount() const { return static_cast<int>(surfaces_.size()); }
 
-  // Clears the wake and reseeds the Game of Life board, e.g. when the preset changes.
-  void ResetSimulations();
+  bool SetGlyphAtlas(int surface, const GlyphAtlas& atlas);
+  // Uploads the surface's source image. Reuses the texture while the size stays the same, so it is cheap
+  // enough for every frame of a video or animated GIF.
+  bool SetImage(int surface, const ImageData& image);
+  bool SetImage(int surface, const uint8_t* bgra, UINT width, UINT height);
+  void ClearImage(int surface);
+  // Clears the surface's wake and reseeds its Game of Life board, e.g. when its preset changes.
+  void ResetSimulations(int surface);
 
   // Draws one frame and presents it. Returns false when the device was lost; call Init() again.
-  bool Render(FrameConstants constants, const SimulationStep& sim);
+  bool Render(const std::vector<SurfaceFrame>& frames);
 
   UINT Width() const { return width_; }
   UINT Height() const { return height_; }
 
  private:
-  bool CreateRenderTargetView();
-  bool CreateSceneTarget();
-
   // Two textures that swap roles every step: read last state from one, write the next into the other.
   struct PingPong {
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv[2];
@@ -64,8 +77,23 @@ class Renderer {
     UINT height = 0;
     int current = 0;
   };
-  // (Re)creates `target` at the given size, cleared to zero. Returns false on failure. `created` reports
-  // whether new textures were made.
+
+  struct SurfaceResources {
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> atlas;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> imageTexture;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> image;
+    UINT imageWidth = 0;
+    UINT imageHeight = 0;
+    PingPong trail;
+    PingPong life;
+    bool lifeNeedsSeed = true;
+  };
+
+  bool CreateRenderTargetView();
+  bool CreateSceneTarget();
+  SurfaceResources* Surface(int index);
+  void UploadConstants(const FrameConstants& constants);
+  // (Re)creates `target` at the given size, cleared to zero. `created` reports whether new textures were made.
   bool EnsurePingPong(PingPong* target, UINT width, UINT height, DXGI_FORMAT format, bool* created);
   void RunSimulationPass(PingPong* target, ID3D11PixelShader* shader);
 
@@ -80,20 +108,13 @@ class Renderer {
   Microsoft::WRL::ComPtr<ID3D11PixelShader> lifeShader_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> constants_;
   Microsoft::WRL::ComPtr<ID3D11SamplerState> linearClamp_;
-  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> atlasSrv_;
-  Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageSrv_;
-  Microsoft::WRL::ComPtr<ID3D11Texture2D> imageTexture_;
-  UINT imageWidth_ = 0;
-  UINT imageHeight_ = 0;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> blankSrv_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> blueNoiseSrv_;
-  // PSMain draws here; PostMain reads it (and its mips, for bloom) and writes the back buffer.
+  // PSMain draws every surface here; PostMain reads it (and its mips, for bloom) and writes the back buffer.
   Microsoft::WRL::ComPtr<ID3D11Texture2D> sceneTexture_;
   Microsoft::WRL::ComPtr<ID3D11RenderTargetView> sceneRtv_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> sceneSrv_;
-  PingPong trail_;
-  PingPong life_;
-  bool lifeNeedsSeed_ = true;
+  std::vector<SurfaceResources> surfaces_;
   UINT width_ = 0;
   UINT height_ = 0;
   bool flipModel_ = true;

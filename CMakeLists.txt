@@ -21,6 +21,7 @@ add_executable(glyphwall WIN32
   src/power_monitor.cpp
   src/tray.cpp
   src/preset.cpp
+  src/app_state.cpp
   src/json.cpp
   src/paths.cpp
   src/log.cpp
@@ -35,7 +36,7 @@ target_compile_definitions(glyphwall PRIVATE
 
 target_link_libraries(glyphwall PRIVATE
   d3d11 dxgi d3dcompiler windowscodecs ole32 shell32 user32 gdi32 advapi32 wtsapi32 uuid
-  mfplat mfreadwrite mfuuid
+  mfplat mfreadwrite mfuuid shcore
 )
 
 if(MSVC)

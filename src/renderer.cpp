@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "blue_noise.h"
@@ -53,11 +54,7 @@ bool Renderer::Init() {
   postShader_.Reset();
   trailShader_.Reset();
   lifeShader_.Reset();
-  trail_ = PingPong{};
-  life_ = PingPong{};
-  lifeNeedsSeed_ = true;
-  atlasSrv_.Reset();
-  ClearImage();
+  surfaces_.clear();
 
   UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
 #ifdef GLYPHWALL_D3D_DEBUG
@@ -277,20 +274,34 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
   return true;
 }
 
-bool Renderer::SetGlyphAtlas(const GlyphAtlas& atlas) {
-  if (atlas.count <= 0) return false;
+Renderer::SurfaceResources* Renderer::Surface(int index) {
+  if (index < 0 || index >= static_cast<int>(surfaces_.size())) return nullptr;
+  return &surfaces_[index];
+}
+
+void Renderer::SetSurfaceCount(int count) {
+  surfaces_.clear();
+  surfaces_.resize(std::max(0, count));
+}
+
+bool Renderer::SetGlyphAtlas(int surface, const GlyphAtlas& atlas) {
+  SurfaceResources* s = Surface(surface);
+  if (!s || !device_ || atlas.count <= 0) return false;
   auto srv = MakeTexture(device_.Get(), atlas.Width(), atlas.cellH, DXGI_FORMAT_R8_UNORM,
                          atlas.pixels.data(), atlas.Width());
   if (!srv) return false;
-  atlasSrv_ = srv;
+  s->atlas = srv;
   return true;
 }
 
-bool Renderer::SetImage(const ImageData& image) { return SetImage(image.bgra.data(), image.width, image.height); }
+bool Renderer::SetImage(int surface, const ImageData& image) {
+  return SetImage(surface, image.bgra.data(), image.width, image.height);
+}
 
-bool Renderer::SetImage(const uint8_t* bgra, UINT width, UINT height) {
-  if (!device_ || !bgra || width == 0 || height == 0) return false;
-  if (!imageTexture_ || width != imageWidth_ || height != imageHeight_) {
+bool Renderer::SetImage(int surface, const uint8_t* bgra, UINT width, UINT height) {
+  SurfaceResources* s = Surface(surface);
+  if (!s || !device_ || !bgra || width == 0 || height == 0) return false;
+  if (!s->imageTexture || width != s->imageWidth || height != s->imageHeight) {
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width;
     desc.Height = height;
@@ -309,25 +320,29 @@ bool Renderer::SetImage(const uint8_t* bgra, UINT width, UINT height) {
       LogHr(L"Creating the source image texture", hr);
       return false;
     }
-    imageTexture_ = texture;
-    imageSrv_ = srv;
-    imageWidth_ = width;
-    imageHeight_ = height;
+    s->imageTexture = texture;
+    s->image = srv;
+    s->imageWidth = width;
+    s->imageHeight = height;
     return true;
   }
-  context_->UpdateSubresource(imageTexture_.Get(), 0, nullptr, bgra, width * 4, 0);
+  context_->UpdateSubresource(s->imageTexture.Get(), 0, nullptr, bgra, width * 4, 0);
   return true;
 }
 
-void Renderer::ClearImage() {
-  imageSrv_.Reset();
-  imageTexture_.Reset();
-  imageWidth_ = imageHeight_ = 0;
+void Renderer::ClearImage(int surface) {
+  if (SurfaceResources* s = Surface(surface)) {
+    s->image.Reset();
+    s->imageTexture.Reset();
+    s->imageWidth = s->imageHeight = 0;
+  }
 }
 
-void Renderer::ResetSimulations() {
-  trail_ = PingPong{};
-  lifeNeedsSeed_ = true;
+void Renderer::ResetSimulations(int surface) {
+  if (SurfaceResources* s = Surface(surface)) {
+    s->trail = PingPong{};
+    s->lifeNeedsSeed = true;
+  }
 }
 
 bool Renderer::EnsurePingPong(PingPong* target, UINT width, UINT height, DXGI_FORMAT format, bool* created) {
@@ -367,7 +382,7 @@ bool Renderer::EnsurePingPong(PingPong* target, UINT width, UINT height, DXGI_FO
 void Renderer::RunSimulationPass(PingPong* target, ID3D11PixelShader* shader) {
   int next = 1 - target->current;
   ID3D11ShaderResourceView* none[3] = {};
-  context_->PSSetShaderResources(4, 3, none);  // the target may still be bound as an input from last frame
+  context_->PSSetShaderResources(4, 3, none);  // the target may still be bound as an input
   ID3D11RenderTargetView* rtv = target->rtv[next].Get();
   context_->OMSetRenderTargets(1, &rtv, nullptr);
   D3D11_VIEWPORT viewport{0, 0, static_cast<float>(target->width), static_cast<float>(target->height), 0, 1};
@@ -381,79 +396,100 @@ void Renderer::RunSimulationPass(PingPong* target, ID3D11PixelShader* shader) {
   target->current = next;
 }
 
-bool Renderer::Render(FrameConstants constants, const SimulationStep& sim) {
-  if (!swapChain_ || !rtv_ || !sceneRtv_ || !pixelShader_ || !postShader_ || !atlasSrv_) return true;
-
-  constants.resolution[0] = static_cast<float>(width_);
-  constants.resolution[1] = static_cast<float>(height_);
-  if (!imageSrv_) constants.sourceMode = 0.0f;
-
-  bool runTrail = sim.trail && trailShader_;
-  if (runTrail) {
-    bool created = false;
-    runTrail = EnsurePingPong(&trail_, (width_ + 7) / 8, (height_ + 7) / 8, DXGI_FORMAT_R16G16B16A16_FLOAT,
-                              &created);
-  }
-  constants.trailSize[0] = static_cast<float>(trail_.width);
-  constants.trailSize[1] = static_cast<float>(trail_.height);
-  if (!runTrail) constants.trail = 0.0f;
-
-  bool runLife = sim.life && lifeShader_;
-  if (runLife) {
-    bool created = false;
-    runLife = EnsurePingPong(&life_, static_cast<UINT>(constants.lifeGrid[0]),
-                             static_cast<UINT>(constants.lifeGrid[1]), DXGI_FORMAT_R8G8_UNORM, &created);
-    if (created) lifeNeedsSeed_ = true;
-  }
-  bool stepLife = runLife && (sim.stepLife || lifeNeedsSeed_);
-  constants.lifeReset = lifeNeedsSeed_ ? 1.0f : 0.0f;
-
+void Renderer::UploadConstants(const FrameConstants& constants) {
   D3D11_MAPPED_SUBRESOURCE mapped;
   if (SUCCEEDED(context_->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
     std::memcpy(mapped.pData, &constants, sizeof(constants));
     context_->Unmap(constants_.Get(), 0);
   }
+}
 
-  D3D11_VIEWPORT viewport{0, 0, static_cast<float>(width_), static_cast<float>(height_), 0, 1};
-  ID3D11ShaderResourceView* srvs[3] = {atlasSrv_.Get(), imageSrv_ ? imageSrv_.Get() : blankSrv_.Get(),
-                                       blueNoiseSrv_.Get()};
+bool Renderer::Render(const std::vector<SurfaceFrame>& frames) {
+  if (!swapChain_ || !rtv_ || !sceneRtv_ || !pixelShader_ || !postShader_) return true;
+
   ID3D11Buffer* cb = constants_.Get();
   ID3D11SamplerState* sampler = linearClamp_.Get();
-
   context_->IASetInputLayout(nullptr);
   context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   context_->VSSetShader(vertexShader_.Get(), nullptr, 0);
   context_->PSSetConstantBuffers(0, 1, &cb);
   context_->PSSetSamplers(0, 1, &sampler);
 
-  // Simulations first: they read last frame's state and write this frame's.
-  if (runTrail) RunSimulationPass(&trail_, trailShader_.Get());
-  if (stepLife) {
-    RunSimulationPass(&life_, lifeShader_.Get());
-    lifeNeedsSeed_ = false;
+  // Pass 1, per surface: simulations, then the look itself into its rectangle of the scene texture.
+  std::vector<std::pair<const SurfaceFrame*, FrameConstants>> drawn;
+  bool anyBloom = false;
+  for (const SurfaceFrame& frame : frames) {
+    SurfaceResources* s = Surface(frame.surface);
+    if (!s || !s->atlas) continue;
+    LONG w = frame.rect.right - frame.rect.left, h = frame.rect.bottom - frame.rect.top;
+    if (w <= 0 || h <= 0) continue;
+
+    FrameConstants c = frame.constants;
+    c.resolution[0] = static_cast<float>(w);
+    c.resolution[1] = static_cast<float>(h);
+    c.origin[0] = static_cast<float>(frame.rect.left);
+    c.origin[1] = static_cast<float>(frame.rect.top);
+    c.targetSize[0] = static_cast<float>(width_);
+    c.targetSize[1] = static_cast<float>(height_);
+    if (!s->image) c.sourceMode = 0.0f;
+
+    bool created = false;
+    bool runTrail = frame.sim.trail && trailShader_ &&
+                    EnsurePingPong(&s->trail, (w + 7) / 8, (h + 7) / 8, DXGI_FORMAT_R16G16B16A16_FLOAT, &created);
+    c.trailSize[0] = static_cast<float>(s->trail.width);
+    c.trailSize[1] = static_cast<float>(s->trail.height);
+    if (!runTrail) c.trail = 0.0f;
+
+    bool runLife = frame.sim.life && lifeShader_ &&
+                   EnsurePingPong(&s->life, static_cast<UINT>(c.lifeGrid[0]), static_cast<UINT>(c.lifeGrid[1]),
+                                  DXGI_FORMAT_R8G8_UNORM, &created);
+    if (runLife && created) s->lifeNeedsSeed = true;
+    bool stepLife = runLife && (frame.sim.stepLife || s->lifeNeedsSeed);
+    c.lifeReset = s->lifeNeedsSeed ? 1.0f : 0.0f;
+
+    UploadConstants(c);
+    if (runTrail) RunSimulationPass(&s->trail, trailShader_.Get());
+    if (stepLife) {
+      RunSimulationPass(&s->life, lifeShader_.Get());
+      s->lifeNeedsSeed = false;
+    }
+
+    ID3D11RenderTargetView* sceneRtv = sceneRtv_.Get();
+    context_->OMSetRenderTargets(1, &sceneRtv, nullptr);
+    D3D11_VIEWPORT viewport{c.origin[0], c.origin[1], c.resolution[0], c.resolution[1], 0, 1};
+    context_->RSSetViewports(1, &viewport);
+    context_->PSSetShader(pixelShader_.Get(), nullptr, 0);
+    ID3D11ShaderResourceView* inputs[6] = {
+        s->atlas.Get(),
+        s->image ? s->image.Get() : blankSrv_.Get(),
+        blueNoiseSrv_.Get(),
+        nullptr,  // t3, the scene, is this pass's target
+        runTrail ? s->trail.srv[s->trail.current].Get() : blankSrv_.Get(),
+        runLife ? s->life.srv[s->life.current].Get() : blankSrv_.Get()};
+    context_->PSSetShaderResources(0, 6, inputs);
+    context_->Draw(3, 0);
+
+    anyBloom = anyBloom || c.bloom > 0.0f;
+    drawn.emplace_back(&frame, c);
   }
 
-  // Pass 1: the look itself, into the scene texture.
-  ID3D11RenderTargetView* sceneRtv = sceneRtv_.Get();
-  context_->OMSetRenderTargets(1, &sceneRtv, nullptr);
-  context_->RSSetViewports(1, &viewport);
-  context_->PSSetShader(pixelShader_.Get(), nullptr, 0);
-  context_->PSSetShaderResources(0, 3, srvs);
-  ID3D11ShaderResourceView* state[2] = {
-      runTrail ? trail_.srv[trail_.current].Get() : blankSrv_.Get(),
-      runLife ? life_.srv[life_.current].Get() : blankSrv_.Get()};
-  context_->PSSetShaderResources(4, 2, state);
-  context_->Draw(3, 0);
-
-  // Pass 2: CRT, bloom and film effects, into the back buffer.
+  // Pass 2, per surface: CRT, bloom and film effects into the back buffer.
+  ID3D11ShaderResourceView* none[4] = {};
+  context_->PSSetShaderResources(3, 3, none);
   ID3D11RenderTargetView* rtv = rtv_.Get();
   context_->OMSetRenderTargets(1, &rtv, nullptr);
-  if (constants.bloom > 0.0f) context_->GenerateMips(sceneSrv_.Get());
+  const float black[4] = {0, 0, 0, 1};
+  context_->ClearRenderTargetView(rtv, black);  // gaps between monitors of different sizes
+  if (anyBloom) context_->GenerateMips(sceneSrv_.Get());
   ID3D11ShaderResourceView* scene = sceneSrv_.Get();
   context_->PSSetShader(postShader_.Get(), nullptr, 0);
   context_->PSSetShaderResources(3, 1, &scene);
-  context_->Draw(3, 0);
-  ID3D11ShaderResourceView* none[3] = {};
+  for (const auto& [frame, c] : drawn) {
+    UploadConstants(c);
+    D3D11_VIEWPORT viewport{c.origin[0], c.origin[1], c.resolution[0], c.resolution[1], 0, 1};
+    context_->RSSetViewports(1, &viewport);
+    context_->Draw(3, 0);
+  }
   context_->PSSetShaderResources(3, 3, none);  // these are render targets again next frame
 
   HRESULT hr = swapChain_->Present(0, 0);
