@@ -1,0 +1,49 @@
+name: Bug report
+description: Something doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Load preset ...
+        2. Move the mouse over ...
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+      placeholder: Windows 11 24H2 (26100.2605)
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      placeholder: NVIDIA RTX 3060, driver 566.36
+  - type: input
+    id: monitors
+    attributes:
+      label: Monitors (count, resolution, scaling)
+      placeholder: 2 monitors, 2560x1440 at 125% + 1920x1080 at 100%
+  - type: input
+    id: version
+    attributes:
+      label: Glyphwall version or commit
+  - type: textarea
+    id: preset
+    attributes:
+      label: Preset file
+      description: Paste the .glyph preset you were using, if relevant.
+      render: ini
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or screenshots
