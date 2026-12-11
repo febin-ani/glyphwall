@@ -816,7 +816,6 @@ void SettingsWindow::Layout() {
 }
 
 void SettingsWindow::ShowPage(int page) {
-  int old = page_;
   page_ = page;
   for (Field& f : fields_) {
     int show = f.page == page ? SW_SHOWNA : SW_HIDE;
@@ -824,7 +823,6 @@ void SettingsWindow::ShowPage(int page) {
       if (h) ShowWindow(h, show);
     }
   }
-  (void)old;
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
