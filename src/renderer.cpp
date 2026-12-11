@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
+#include "blue_noise.h"
 #include "glyph_atlas.h"
 #include "image_source.h"
 #include "log.h"
@@ -48,6 +50,7 @@ bool Renderer::Init() {
   context_.Reset();
   vertexShader_.Reset();
   pixelShader_.Reset();
+  postShader_.Reset();
   atlasSrv_.Reset();
   imageSrv_.Reset();
 
@@ -96,7 +99,15 @@ bool Renderer::Init() {
 
   const uint32_t black = 0xFF000000;
   blankSrv_ = MakeTexture(device_.Get(), 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, &black, 4);
-  return blankSrv_ != nullptr;
+
+  constexpr int kNoiseSize = 64;
+  std::vector<uint16_t> ranks = MakeBlueNoise(kNoiseSize);
+  std::vector<uint8_t> noise(ranks.size());
+  for (size_t i = 0; i < ranks.size(); ++i) {
+    noise[i] = static_cast<uint8_t>((ranks[i] * 256 + 128) / ranks.size());
+  }
+  blueNoiseSrv_ = MakeTexture(device_.Get(), kNoiseSize, kNoiseSize, DXGI_FORMAT_R8_UNORM, noise.data(), kNoiseSize);
+  return blankSrv_ != nullptr && blueNoiseSrv_ != nullptr;
 }
 
 bool Renderer::CreateTarget(HWND hwnd, UINT width, UINT height) {
@@ -138,7 +149,31 @@ bool Renderer::CreateTarget(HWND hwnd, UINT width, UINT height) {
     return false;
   }
   factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
-  return CreateRenderTargetView();
+  return CreateRenderTargetView() && CreateSceneTarget();
+}
+
+bool Renderer::CreateSceneTarget() {
+  sceneSrv_.Reset();
+  sceneRtv_.Reset();
+  sceneTexture_.Reset();
+  D3D11_TEXTURE2D_DESC desc{};
+  desc.Width = width_;
+  desc.Height = height_;
+  desc.MipLevels = 0;  // full chain
+  desc.ArraySize = 1;
+  desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.SampleDesc.Count = 1;
+  desc.Usage = D3D11_USAGE_DEFAULT;
+  desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+  desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+  HRESULT hr = device_->CreateTexture2D(&desc, nullptr, &sceneTexture_);
+  if (SUCCEEDED(hr)) hr = device_->CreateRenderTargetView(sceneTexture_.Get(), nullptr, &sceneRtv_);
+  if (SUCCEEDED(hr)) hr = device_->CreateShaderResourceView(sceneTexture_.Get(), nullptr, &sceneSrv_);
+  if (FAILED(hr)) {
+    LogHr(L"Creating the scene target", hr);
+    return false;
+  }
+  return true;
 }
 
 bool Renderer::CreateRenderTargetView() {
@@ -159,6 +194,9 @@ void Renderer::DestroyTarget() {
     context_->Flush();
   }
   rtv_.Reset();
+  sceneSrv_.Reset();
+  sceneRtv_.Reset();
+  sceneTexture_.Reset();
   swapChain_.Reset();
 }
 
@@ -177,6 +215,7 @@ void Renderer::Resize(UINT width, UINT height) {
   width_ = width;
   height_ = height;
   CreateRenderTargetView();
+  CreateSceneTarget();
 }
 
 bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
@@ -186,14 +225,15 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
     return false;
   }
   UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_ENABLE_STRICTNESS;
-  ComPtr<ID3DBlob> vsBlob, psBlob, log;
-  HRESULT hr = D3DCompile(source.data(), source.size(), "glyphwall.hlsl", nullptr, nullptr, "VSMain",
-                          "vs_5_0", flags, 0, &vsBlob, &log);
-  if (SUCCEEDED(hr)) {
+  ComPtr<ID3DBlob> vsBlob, psBlob, postBlob, log;
+  auto compile = [&](const char* entry, const char* target, ComPtr<ID3DBlob>* blob) {
     log.Reset();
-    hr = D3DCompile(source.data(), source.size(), "glyphwall.hlsl", nullptr, nullptr, "PSMain",
-                    "ps_5_0", flags, 0, &psBlob, &log);
-  }
+    return D3DCompile(source.data(), source.size(), "glyphwall.hlsl", nullptr, nullptr, entry, target, flags, 0,
+                      blob->GetAddressOf(), &log);
+  };
+  HRESULT hr = compile("VSMain", "vs_5_0", &vsBlob);
+  if (SUCCEEDED(hr)) hr = compile("PSMain", "ps_5_0", &psBlob);
+  if (SUCCEEDED(hr)) hr = compile("PostMain", "ps_5_0", &postBlob);
   if (FAILED(hr)) {
     if (errors) {
       *errors = log ? FromUtf8(std::string(static_cast<const char*>(log->GetBufferPointer()),
@@ -204,10 +244,13 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
   }
 
   ComPtr<ID3D11VertexShader> vs;
-  ComPtr<ID3D11PixelShader> ps;
+  ComPtr<ID3D11PixelShader> ps, post;
   hr = device_->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &vs);
   if (SUCCEEDED(hr)) {
     hr = device_->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &ps);
+  }
+  if (SUCCEEDED(hr)) {
+    hr = device_->CreatePixelShader(postBlob->GetBufferPointer(), postBlob->GetBufferSize(), nullptr, &post);
   }
   if (FAILED(hr)) {
     if (errors) *errors = L"creating shader objects failed";
@@ -215,6 +258,7 @@ bool Renderer::LoadShaders(const std::wstring& path, std::wstring* errors) {
   }
   vertexShader_ = vs;
   pixelShader_ = ps;
+  postShader_ = post;
   return true;
 }
 
@@ -238,7 +282,7 @@ bool Renderer::SetImage(const ImageData& image) {
 void Renderer::ClearImage() { imageSrv_.Reset(); }
 
 bool Renderer::Render(FrameConstants constants) {
-  if (!swapChain_ || !rtv_ || !pixelShader_ || !atlasSrv_) return true;
+  if (!swapChain_ || !rtv_ || !sceneRtv_ || !pixelShader_ || !postShader_ || !atlasSrv_) return true;
 
   constants.resolution[0] = static_cast<float>(width_);
   constants.resolution[1] = static_cast<float>(height_);
@@ -251,21 +295,34 @@ bool Renderer::Render(FrameConstants constants) {
   }
 
   D3D11_VIEWPORT viewport{0, 0, static_cast<float>(width_), static_cast<float>(height_), 0, 1};
-  ID3D11RenderTargetView* rtv = rtv_.Get();
-  ID3D11ShaderResourceView* srvs[2] = {atlasSrv_.Get(), imageSrv_ ? imageSrv_.Get() : blankSrv_.Get()};
+  ID3D11ShaderResourceView* srvs[3] = {atlasSrv_.Get(), imageSrv_ ? imageSrv_.Get() : blankSrv_.Get(),
+                                       blueNoiseSrv_.Get()};
   ID3D11Buffer* cb = constants_.Get();
   ID3D11SamplerState* sampler = linearClamp_.Get();
 
-  context_->OMSetRenderTargets(1, &rtv, nullptr);
+  // Pass 1: the look itself, into the scene texture.
+  ID3D11RenderTargetView* sceneRtv = sceneRtv_.Get();
+  context_->OMSetRenderTargets(1, &sceneRtv, nullptr);
   context_->RSSetViewports(1, &viewport);
   context_->IASetInputLayout(nullptr);
   context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   context_->VSSetShader(vertexShader_.Get(), nullptr, 0);
   context_->PSSetShader(pixelShader_.Get(), nullptr, 0);
   context_->PSSetConstantBuffers(0, 1, &cb);
-  context_->PSSetShaderResources(0, 2, srvs);
+  context_->PSSetShaderResources(0, 3, srvs);
   context_->PSSetSamplers(0, 1, &sampler);
   context_->Draw(3, 0);
+
+  // Pass 2: CRT, bloom and film effects, into the back buffer.
+  ID3D11RenderTargetView* rtv = rtv_.Get();
+  context_->OMSetRenderTargets(1, &rtv, nullptr);
+  if (constants.bloom > 0.0f) context_->GenerateMips(sceneSrv_.Get());
+  ID3D11ShaderResourceView* scene = sceneSrv_.Get();
+  context_->PSSetShader(postShader_.Get(), nullptr, 0);
+  context_->PSSetShaderResources(3, 1, &scene);
+  context_->Draw(3, 0);
+  ID3D11ShaderResourceView* none = nullptr;
+  context_->PSSetShaderResources(3, 1, &none);  // the scene is a render target again next frame
 
   HRESULT hr = swapChain_->Present(0, 0);
   if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {

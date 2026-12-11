@@ -1,0 +1,13 @@
+// One-bit blue-noise dither over the flow field: organic grain with no crosshatch, softened by bloom.
+{
+  "version": 1,
+  "name": "Blue noise",
+  "source": { "type": "procedural", "scene": "flow", "speed": 0.7 },
+  "effect": { "type": "dither", "pattern": "blue-noise", "pixelScale": 2 },
+  "adjust": { "contrast": 1.2 },
+  "color":  { "mode": "mono", "foreground": "#9fd8ff", "background": "#060b18" },
+  "post":   { "grain": 0.0, "scanlines": 0.0, "vignette": 0.3, "bloom": 0.6, "bloomThreshold": 0.3 },
+  "mouse":  { "mode": "repel", "radius": 240, "strength": 1.1, "ripples": true, "spotlight": 0.25, "glow": 0.4 },
+  "fps": 60,
+  "idleFps": 10
+}

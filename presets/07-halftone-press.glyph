@@ -1,0 +1,13 @@
+// Newspaper halftone: round ink dots on a 45 degree screen, sized by brightness. The cursor swirls the plasma.
+{
+  "version": 1,
+  "name": "Halftone press",
+  "source": { "type": "procedural", "scene": "plasma", "speed": 0.5 },
+  "effect": { "type": "halftone", "dotSize": 12, "angle": 45 },
+  "color":  { "mode": "mono", "foreground": "#1b1a17", "background": "#efe8d8" },
+  "adjust": { "contrast": 1.15, "invert": true },
+  "post":   { "grain": 0.04, "scanlines": 0.0, "vignette": 0.2 },
+  "mouse":  { "mode": "vortex", "radius": 260, "strength": 1.0, "ripples": true, "spotlight": 0.0, "glow": 0.0 },
+  "fps": 60,
+  "idleFps": 10
+}
