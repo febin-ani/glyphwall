@@ -1,5 +1,6 @@
 #include "json.h"
 
+#include <cstdio>
 #include <cstdlib>
 
 namespace glyphwall::json {
@@ -248,6 +249,28 @@ bool Parse(const std::string& text, Value* out, std::string* error) {
   *out = Value();
   Parser parser(text);
   return parser.ParseDocument(out, error);
+}
+
+std::string Quote(const std::string& text) {
+  std::string out = "\"";
+  for (unsigned char c : text) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char buffer[8];
+          std::snprintf(buffer, sizeof(buffer), "\\u%04x", c);
+          out += buffer;
+        } else {
+          out.push_back(static_cast<char>(c));
+        }
+    }
+  }
+  return out + "\"";
 }
 
 }  // namespace glyphwall::json

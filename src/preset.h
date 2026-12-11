@@ -80,4 +80,11 @@ bool ParsePreset(const std::string& jsonText, Preset* out, std::string* error);
 // Parses "#rgb" or "#rrggbb". Returns false on bad input.
 bool ParseHexColor(const std::string& text, Rgb* out);
 
+// "#rrggbb" for a colour.
+std::string HexColor(const Rgb& color);
+
+// Writes every field of `preset` as .glyph JSON that ParsePreset reads back to the same preset. Comments in the
+// file it replaces are not kept.
+std::string SerializePreset(const Preset& preset);
+
 }  // namespace glyphwall

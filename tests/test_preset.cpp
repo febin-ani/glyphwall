@@ -229,6 +229,75 @@ static void TestBlueNoise() {
   CHECK(worst <= 3);
 }
 
+static bool SamePreset(const Preset& a, const Preset& b) {
+  return a.name == b.name && a.sourceType == b.sourceType && a.scene == b.scene && a.imagePath == b.imagePath &&
+         Near(a.speed, b.speed) && a.effect == b.effect && a.charset == b.charset && a.font == b.font &&
+         Near(a.cellSize, b.cellSize) && Near(a.pixelScale, b.pixelScale) && a.ditherPattern == b.ditherPattern &&
+         Near(a.dotSize, b.dotSize) && Near(a.angle, b.angle) && Near(a.brightness, b.brightness) &&
+         Near(a.contrast, b.contrast) && Near(a.gamma, b.gamma) && a.invert == b.invert &&
+         a.colorMode == b.colorMode && HexColor(a.foreground) == HexColor(b.foreground) &&
+         HexColor(a.background) == HexColor(b.background) && Near(a.grain, b.grain) &&
+         Near(a.scanlines, b.scanlines) && Near(a.vignette, b.vignette) && Near(a.bloom, b.bloom) &&
+         Near(a.bloomThreshold, b.bloomThreshold) && Near(a.curvature, b.curvature) &&
+         Near(a.chromatic, b.chromatic) && Near(a.mask, b.mask) && a.mouseMode == b.mouseMode &&
+         Near(a.mouseRadius, b.mouseRadius) && Near(a.mouseStrength, b.mouseStrength) && a.ripples == b.ripples &&
+         Near(a.rippleSpeed, b.rippleSpeed) && Near(a.spotlight, b.spotlight) && Near(a.glow, b.glow) &&
+         Near(a.trail, b.trail) && Near(a.trailDecay, b.trailDecay) && a.fps == b.fps && a.idleFps == b.idleFps;
+}
+
+static bool RoundTrips(const Preset& p) {
+  Preset back;
+  std::string err;
+  return ParsePreset(SerializePreset(p), &back, &err) && SamePreset(p, back);
+}
+
+static void TestPhaseESerializer() {
+  CHECK(HexColor(Rgb{1.0f, 0.0f, 0.5f}) == "#ff0080");
+  CHECK(HexColor(Rgb{2.0f, -1.0f, 0.0f}) == "#ff0000");  // clamped
+  CHECK(RoundTrips(Preset{}));
+
+  // Every enum value and awkward strings survive.
+  Preset p;
+  p.name = "Quotes \" back\\slash \xC3\xA9 tab\t";
+  p.charset = " .\"\\@";
+  p.font = "Cascadia Mono";
+  p.sourceType = SourceType::Video;
+  p.imagePath = "C:\\Videos\\loop.mp4";
+  p.scene = Scene::Life;
+  p.effect = Effect::Halftone;
+  p.ditherPattern = DitherPattern::BlueNoise;
+  p.colorMode = ColorMode::Source;
+  p.mouseMode = MouseMode::None;
+  p.invert = true;
+  p.ripples = false;
+  p.angle = -22.5f;
+  p.brightness = -0.35f;
+  p.speed = 0.0f;
+  p.foreground = Rgb{0x12 / 255.0f, 0xab / 255.0f, 0xef / 255.0f};
+  p.trail = 1.25f;
+  p.fps = 144;
+  p.idleFps = 5;
+  CHECK(RoundTrips(p));
+  for (MouseMode m : {MouseMode::Repel, MouseMode::Attract, MouseMode::Vortex}) {
+    p.mouseMode = m;
+    CHECK(RoundTrips(p));
+  }
+  for (Scene s : {Scene::Flow, Scene::Plasma, Scene::Rain}) {
+    p.scene = s;
+    p.sourceType = SourceType::Procedural;
+    p.effect = Effect::Dither;
+    CHECK(RoundTrips(p));
+  }
+  p.sourceType = SourceType::Image;
+  CHECK(RoundTrips(p));
+
+  // Numbers are written tidily.
+  std::string text = SerializePreset(Preset{});
+  CHECK(text.find("\"cellSize\": 14,") != std::string::npos);
+  CHECK(text.find("\"contrast\": 1.1,") != std::string::npos);
+  CHECK(text.find("\"path\"") == std::string::npos);  // no path for procedural presets without one
+}
+
 static void TestBundledPresets(const std::filesystem::path& dir) {
   int count = 0;
   for (const auto& entry : std::filesystem::directory_iterator(dir)) {
@@ -245,6 +314,7 @@ static void TestBundledPresets(const std::filesystem::path& dir) {
     if (!ok) std::printf("  %s: %s\n", name.c_str(), err.c_str());
     CHECK(ok);
     CHECK(p.name != "Untitled");
+    CHECK(RoundTrips(p));  // the settings window can save every bundled look unchanged
     ++count;
   }
   CHECK(count >= 4);
@@ -263,6 +333,7 @@ int main(int argc, char** argv) {
   TestPhaseBSimulations();
   TestPhaseCMedia();
   TestPhaseDAppState();
+  TestPhaseESerializer();
   TestBundledPresets(argc > 1 ? argv[1] : "presets");
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

@@ -13,6 +13,8 @@ ASCII art, ordered dither and film grain on the GPU, and reacts to your mouse.
 
 - Draws behind the desktop icons (WorkerW embedding, classic and 24H2 layouts), across all monitors, with a
   different preset on each monitor if you like. Glyph sizes follow each monitor's own DPI.
+- A settings window (tray, then Settings) edits every preset field with sliders, drop-downs and colour pickers,
+  showing each change on the desktop as you make it.
 - Effects: ASCII with any monospace font and any charset; one-bit dither with a 4x4 Bayer or blue-noise
   pattern; halftone dots on a rotatable screen; contrast, gamma, invert.
 - Colour: mono (foreground and background) or source colour.
@@ -69,10 +71,11 @@ Run `glyphwall.exe`. It lives in the notification area; right-click (or left-cli
 
 | Action | How |
 | --- | --- |
+| Change the look | Tray, then Settings (or run `glyphwall.exe --settings`, which also works while it is running) |
 | Pause or resume | Win+Alt+W, or the tray menu |
 | Switch preset | Tray, then Presets or Next preset (all monitors) |
 | Give one monitor its own preset | Tray, then the monitor's own submenu (shown with two or more monitors) |
-| Edit the current preset | Tray, then Edit current preset (opens Notepad on the preset of the monitor you opened the menu on; saving applies it) |
+| Edit the current preset as text | Tray, then Edit current preset (opens Notepad on the preset of the monitor you opened the menu on; saving applies it) |
 | Turn mouse reactions off | Tray, then React to mouse |
 | Start at login | Tray, then Start with Windows |
 | See errors | Tray, then Open log (`%APPDATA%\Glyphwall\glyphwall.log`) |
@@ -84,6 +87,10 @@ Quitting restores your normal wallpaper.
 Presets are JSON files with the `.glyph` extension in `%APPDATA%\Glyphwall\presets`. The bundled ones are copied
 there on first run; your edits are never overwritten. Comments (`//`) and trailing commas are allowed. Every
 field is optional.
+
+The settings window edits the same files. Its changes show live but are only written when you press Save (or
+Save as new, which makes a copy named after the Name field); closing without saving puts the saved look back.
+Saving rewrites the whole file, so comments in it are not kept.
 
 ```jsonc
 {
@@ -155,17 +162,19 @@ hook is installed. The wallpaper window is disabled and returns `HTTRANSPARENT`,
 | --- | --- |
 | MinGW-w64 cross-compile, `-Wall -Wextra` | Builds with no warnings; imports only system DLLs |
 | HLSL syntax (DXC) | Both entry points compile |
-| Unit tests (JSON reader, preset parsing, blue noise, GIF timing, state file, bundled presets) | 113 checks pass |
+| Unit tests (JSON reader, preset parsing and writing, blue noise, GIF timing, state file, bundled presets) | 138 checks pass; every bundled preset survives a save unchanged |
 | MinGW-w64 native build on Windows (WinLibs GCC 16) | Builds with no warnings |
 | MSVC build | Runs in CI on push (`.github/workflows/build.yml`) |
 | Running on Windows 11 24H2 (AMD Radeon iGPU, 1536x864) | Draws behind the icons; Phosphor, CRT terminal, Halftone press, Blue noise, Game of Life and Ink trail checked by screenshot; a test GIF (partial frames, transparency, disposal) and a test H.264 MP4 play and loop correctly; mouse repel and spotlight respond; about 23-27% of the iGPU at 60 fps, under 1% CPU |
 | Per-monitor presets | Checked on one screen split into three surfaces with `GLYPHWALL_SPLIT_MONITORS=3` (Phosphor, CRT terminal and Game of Life side by side) |
-| Running on Windows 10, real multiple monitors, mixed DPI | Not yet done |
+| Settings window | Checked at 125% scaling: live glyph size, effect and curvature changes; Save as new; closing without saving restores the file's look and leaves the file untouched |
+| Running on Windows 10, real multiple monitors, mixed DPI, dark mode for the settings window | Not yet done |
 
 ## Roadmap
 
 Done: halftone, blue-noise dither, CRT and bloom; the cursor wake and the Game of Life scene; video and animated
-GIF sources; per-monitor presets. Next: a native settings window opened from the tray.
+GIF sources; per-monitor presets; the settings window. Next: real multi-monitor and Windows 10 testing, an
+installer, and bringing the new effects to the browser preview.
 
 To try the per-monitor code on a single screen, start Glyphwall with the environment variable
 `GLYPHWALL_SPLIT_MONITORS` set to 2, 3 or 4: each monitor is split into that many side-by-side surfaces.

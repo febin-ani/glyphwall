@@ -1,35 +1,12 @@
 #include "app_state.h"
 
 #include <cctype>
-#include <cstdio>
 
 #include "json.h"
 
 namespace glyphwall {
 
 namespace {
-
-std::string Quote(const std::string& text) {
-  std::string out = "\"";
-  for (unsigned char c : text) {
-    switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      default:
-        if (c < 0x20) {
-          char buffer[8];
-          std::snprintf(buffer, sizeof(buffer), "\\u%04x", c);
-          out += buffer;
-        } else {
-          out.push_back(static_cast<char>(c));
-        }
-    }
-  }
-  return out + "\"";
-}
 
 bool SameName(const std::string& a, const std::string& b) {
   if (a.size() != b.size()) return false;
@@ -68,14 +45,14 @@ AppState ParseAppState(const std::string& jsonText) {
 }
 
 std::string SerializeAppState(const AppState& state) {
-  std::string out = "{\n  \"preset\": " + Quote(state.preset) + ",\n";
+  std::string out = "{\n  \"preset\": " + json::Quote(state.preset) + ",\n";
   out += "  \"mouse\": " + std::string(state.mouse ? "true" : "false");
   if (!state.monitors.empty()) {
     out += ",\n  \"monitors\": {";
     bool first = true;
     for (const auto& [device, file] : state.monitors) {
       out += first ? "\n" : ",\n";
-      out += "    " + Quote(device) + ": " + Quote(file);
+      out += "    " + json::Quote(device) + ": " + json::Quote(file);
       first = false;
     }
     out += "\n  }";
