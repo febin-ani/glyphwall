@@ -11,6 +11,7 @@ struct AppState {
   std::string preset;                           // preset file for every monitor without its own choice
   std::map<std::string, std::string> monitors;  // monitor device name (e.g. \\.\DISPLAY2) -> preset file
   bool mouse = true;
+  bool glass = false;                           // settings window on a frosted-glass backdrop
 };
 
 // Missing or malformed state gives the defaults.
