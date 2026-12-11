@@ -28,6 +28,7 @@ constexpr double kTimeWrap = 4096.0;   // keeps shader time precise; ripples old
 constexpr double kIdleAfter = 30.0;    // seconds without cursor movement before dropping to idleFps
 constexpr float kRippleLife = 2.5f;    // seconds
 constexpr uint32_t kMaxImageSide = 4096;
+constexpr double kLifeRate = 10.0;     // Game of Life generations per second at speed 1
 
 float WrapTime(double t) { return static_cast<float>(std::fmod(t, kTimeWrap)); }
 
@@ -217,6 +218,8 @@ void App::ApplyPreset(int index) {
 }
 
 void App::ApplyCurrentPresetResources() {
+  renderer_.ResetSimulations();
+  lifeClock_ = 0.0;
   RebuildAtlas();
   imageLoaded_ = false;
   renderer_.ClearImage();
@@ -425,6 +428,42 @@ void App::RenderFrame(double now) {
   c.curvature = p.curvature;
   c.chromatic = p.chromatic;
   c.mask = p.mask;
+
+  // Simulations.
+  float mx = static_cast<float>(local.x), my = static_cast<float>(local.y);
+  if (!haveMousePrev_) {
+    mousePrev_[0] = mx;
+    mousePrev_[1] = my;
+    haveMousePrev_ = true;
+  }
+  c.dt = std::max(dt, 0.001f);
+  c.mousePrev[0] = mousePrev_[0];
+  c.mousePrev[1] = mousePrev_[1];
+  mousePrev_[0] = mx;
+  mousePrev_[1] = my;
+  c.trail = p.trail;
+  c.trailDecay = p.trailDecay;
+
+  SimulationStep sim;
+  sim.trail = p.trail > 0.0f;
+  sim.life = p.sourceType == SourceType::Procedural && p.scene == Scene::Life;
+  if (sim.life) {
+    // One board cell per glyph, dither block or halftone dot.
+    float cellW = c.cellW, cellH = c.cellH;
+    if (p.effect == Effect::Dither) cellW = cellH = c.pixelScale;
+    if (p.effect == Effect::Halftone) cellW = cellH = c.halftoneSize;
+    cellW = std::max(cellW, 2.0f);
+    cellH = std::max(cellH, 2.0f);
+    c.lifeCell[0] = cellW;
+    c.lifeCell[1] = cellH;
+    c.lifeGrid[0] = std::ceil(static_cast<float>(renderer_.Width()) / cellW);
+    c.lifeGrid[1] = std::ceil(static_cast<float>(renderer_.Height()) / cellH);
+    lifeClock_ += dt * kLifeRate * p.speed;
+    if (lifeClock_ >= 1.0) {
+      sim.stepLife = true;
+      lifeClock_ = std::min(lifeClock_ - 1.0, 1.0);  // at most one generation per frame; don't pile up
+    }
+  }
   int count = 0;
   for (const Ripple& r : ripples_) {
     if (count == kMaxRipples) break;
@@ -436,7 +475,7 @@ void App::RenderFrame(double now) {
   }
   c.rippleCount = static_cast<float>(count);
 
-  if (!renderer_.Render(c)) RecreateDevice();
+  if (!renderer_.Render(c, sim)) RecreateDevice();
 }
 
 // ------------------------------------------------------------------ input and UI

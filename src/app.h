@@ -88,6 +88,9 @@ class App {
   std::deque<Ripple> ripples_;
   float mouseActive_ = 0.0f;
   POINT lastCursor_{};
+  float mousePrev_[2] = {0, 0};  // render-target px, last frame
+  bool haveMousePrev_ = false;
+  double lifeClock_ = 0.0;       // generations owed to the Game of Life
   double lastMove_ = 0.0;
   double lastFrame_ = 0.0;
   double lastHousekeeping_ = -10.0;

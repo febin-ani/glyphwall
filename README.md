@@ -17,10 +17,13 @@ ASCII art, ordered dither and film grain on the GPU, and reacts to your mouse.
 - Colour: mono (foreground and background) or source colour.
 - Post: CRT barrel curvature, chromatic fringing, RGB aperture-grille mask, bloom, animated film grain,
   scanlines, vignette.
-- Sources: three procedural scenes (flow field, plasma, falling glyph rain) or any still image (PNG, JPEG, BMP,
-  TIFF, GIF first frame).
-- Mouse: repel, attract or vortex warp, spotlight, glow, and click ripples. Only reacts over bare desktop, never
-  steals clicks from icons or apps.
+- Sources: four procedural scenes (flow field, plasma, falling glyph rain, Conway's Game of Life) or any still
+  image (PNG, JPEG, BMP, TIFF, GIF first frame).
+- Game of Life: one board cell per glyph or dither block, with fading afterglow. The cursor sows new life where
+  it passes, and gliders drop in now and then so the board never freezes.
+- Mouse: repel, attract or vortex warp, spotlight, glow, click ripples, and a persistent wake that drags the
+  picture along the cursor's path and fades over a few seconds. Only reacts over bare desktop, never steals
+  clicks from icons or apps.
 - Power: auto-pauses for fullscreen apps and games, presentation mode, battery saver, lock screen and Remote
   Desktop; caps at 30 fps on battery; drops to an idle frame rate after 30 s without mouse movement.
 - Tray menu, Win+Alt+W to pause, start with Windows, Explorer-restart and GPU-reset recovery.
@@ -83,7 +86,7 @@ field is optional.
 {
   "version": 1,
   "name": "Phosphor",
-  "source": { "type": "procedural", "scene": "flow", "speed": 1.0 },  // scene: flow | plasma | rain
+  "source": { "type": "procedural", "scene": "flow", "speed": 1.0 },  // scene: flow | plasma | rain | life
   // or: "source": { "type": "image", "path": "C:\\Pictures\\photo.jpg" }  (relative to the presets folder)
   "effect": { "type": "ascii", "charset": " .:-=+*#%@", "font": "Consolas", "cellSize": 14 },
   // or: "effect": { "type": "dither", "pixelScale": 3, "pattern": "bayer" }    pattern: bayer | blue-noise
@@ -94,14 +97,16 @@ field is optional.
               "bloom": 0.0, "bloomThreshold": 0.6,                    // bloom 0..3, threshold 0..0.95
               "curvature": 0.0, "chromatic": 0.0, "mask": 0.0 },      // CRT, each 0..1
   "mouse":  { "mode": "repel", "radius": 200, "strength": 1.0, "ripples": true,  // mode: repel | attract | vortex | none
-              "rippleSpeed": 650, "spotlight": 0.35, "glow": 0.6 },
+              "rippleSpeed": 650, "spotlight": 0.35, "glow": 0.6,
+              "trail": 0.0, "trailDecay": 1.2 },                       // wake strength 0..3, fade in seconds
   "fps": 60,
   "idleFps": 10
 }
 ```
 
 `charset` runs from darkest to brightest. Sizes (`cellSize`, `pixelScale`, `dotSize`, `radius`, `rippleSpeed`)
-are in logical pixels and scale with display DPI. Out-of-range values are clamped.
+are in logical pixels and scale with display DPI. Out-of-range values are clamped. For the `life` scene,
+`speed` sets the pace: 1.0 is 10 generations a second.
 
 Blue noise is the stand-in for error-diffusion dithering: true error diffusion is serial and cannot run in a pixel
 shader, so Glyphwall thresholds against a 64x64 void-and-cluster blue-noise map (built at startup), which gives
@@ -112,8 +117,10 @@ the same organic, crosshatch-free grain.
 ```
 glyphwall.exe (one process, one thread)
 ├─ DesktopHost    sends 0x052C to Progman, parents the render window behind the icon view
-├─ Renderer       Direct3D 11, flip-model swap chain, two full-screen pixel shader passes
-│   └─ shaders/glyphwall.hlsl   PSMain:   source → levels → mouse field → ASCII/dither/halftone → colour
+├─ Renderer       Direct3D 11, flip-model swap chain, full-screen pixel shader passes
+│   └─ shaders/glyphwall.hlsl   TrailMain: cursor wake, 1/8-res velocity + heat field (ping-pong)
+│                               LifeMain:  one Game of Life generation per step (ping-pong)
+│                               PSMain:   source → levels → mouse field → ASCII/dither/halftone → colour
 │                               PostMain: CRT curve → fringing → bloom (scene mips) → mask → grain, vignette
 ├─ GlyphAtlas     bakes the charset with GDI into an 8-bit texture strip
 ├─ BlueNoise      void-and-cluster threshold map for the blue-noise dither
@@ -131,16 +138,16 @@ hook is installed. The wallpaper window is disabled and returns `HTTRANSPARENT`,
 | --- | --- |
 | MinGW-w64 cross-compile, `-Wall -Wextra` | Builds with no warnings; imports only system DLLs |
 | HLSL syntax (DXC) | Both entry points compile |
-| Unit tests (JSON reader, preset parsing, blue noise, bundled presets) | 72 checks pass |
+| Unit tests (JSON reader, preset parsing, blue noise, bundled presets) | 84 checks pass |
 | MinGW-w64 native build on Windows (WinLibs GCC 16) | Builds with no warnings |
 | MSVC build | Runs in CI on push (`.github/workflows/build.yml`) |
-| Running on Windows 11 24H2 (AMD Radeon iGPU, 1536x864) | Draws behind the icons; Phosphor, CRT terminal, Halftone press and Blue noise checked by screenshot; mouse repel and spotlight respond; about 23-27% of the iGPU at 60 fps, under 1% CPU |
+| Running on Windows 11 24H2 (AMD Radeon iGPU, 1536x864) | Draws behind the icons; Phosphor, CRT terminal, Halftone press, Blue noise, Game of Life and Ink trail checked by screenshot; mouse repel and spotlight respond; about 23-27% of the iGPU at 60 fps, under 1% CPU |
 | Running on Windows 10, multiple monitors, high DPI | Not yet done |
 
 ## Roadmap
 
-Done: halftone, blue-noise dither, CRT and bloom. Next: video and GIF sources, a persistent mouse-trail
-field, Game of Life scene, per-monitor presets, and a native settings window opened from the tray.
+Done: halftone, blue-noise dither, CRT and bloom; the cursor wake and the Game of Life scene. Next: video and
+GIF sources, per-monitor presets, and a native settings window opened from the tray.
 
 ## Licence
 

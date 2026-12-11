@@ -13,6 +13,13 @@ namespace glyphwall {
 struct GlyphAtlas;
 struct ImageData;
 
+// Which simulations run this frame. Their state lives on the GPU between frames.
+struct SimulationStep {
+  bool trail = false;     // advance the cursor's wake (constants.trail > 0)
+  bool life = false;      // the source is the Game of Life; constants.lifeGrid holds the board size
+  bool stepLife = false;  // advance the board one generation this frame
+};
+
 class Renderer {
  public:
   // Creates the D3D11 device (hardware, else WARP). Feature level 11_0 is required.
@@ -33,8 +40,11 @@ class Renderer {
   bool SetImage(const ImageData& image);
   void ClearImage();
 
+  // Clears the wake and reseeds the Game of Life board, e.g. when the preset changes.
+  void ResetSimulations();
+
   // Draws one frame and presents it. Returns false when the device was lost; call Init() again.
-  bool Render(FrameConstants constants);
+  bool Render(FrameConstants constants, const SimulationStep& sim);
 
   UINT Width() const { return width_; }
   UINT Height() const { return height_; }
@@ -43,6 +53,19 @@ class Renderer {
   bool CreateRenderTargetView();
   bool CreateSceneTarget();
 
+  // Two textures that swap roles every step: read last state from one, write the next into the other.
+  struct PingPong {
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv[2];
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv[2];
+    UINT width = 0;
+    UINT height = 0;
+    int current = 0;
+  };
+  // (Re)creates `target` at the given size, cleared to zero. Returns false on failure. `created` reports
+  // whether new textures were made.
+  bool EnsurePingPong(PingPong* target, UINT width, UINT height, DXGI_FORMAT format, bool* created);
+  void RunSimulationPass(PingPong* target, ID3D11PixelShader* shader);
+
   Microsoft::WRL::ComPtr<ID3D11Device> device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
   Microsoft::WRL::ComPtr<IDXGISwapChain1> swapChain_;
@@ -50,6 +73,8 @@ class Renderer {
   Microsoft::WRL::ComPtr<ID3D11VertexShader> vertexShader_;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> pixelShader_;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> postShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> trailShader_;
+  Microsoft::WRL::ComPtr<ID3D11PixelShader> lifeShader_;
   Microsoft::WRL::ComPtr<ID3D11Buffer> constants_;
   Microsoft::WRL::ComPtr<ID3D11SamplerState> linearClamp_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> atlasSrv_;
@@ -60,6 +85,9 @@ class Renderer {
   Microsoft::WRL::ComPtr<ID3D11Texture2D> sceneTexture_;
   Microsoft::WRL::ComPtr<ID3D11RenderTargetView> sceneRtv_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> sceneSrv_;
+  PingPong trail_;
+  PingPong life_;
+  bool lifeNeedsSeed_ = true;
   UINT width_ = 0;
   UINT height_ = 0;
   bool flipModel_ = true;

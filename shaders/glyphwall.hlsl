@@ -1,6 +1,8 @@
-// Glyphwall shaders. Two passes:
-//   PSMain   source -> levels -> mouse field (displace + boost) -> ASCII, dither or halftone -> colour
-//   PostMain CRT curvature -> chromatic fringing -> bloom -> aperture mask -> scanlines, grain, vignette
+// Glyphwall shaders. Per frame:
+//   TrailMain (optional) advances the cursor's wake, a low-resolution velocity + heat field
+//   LifeMain  (optional) advances the Game of Life board one generation
+//   PSMain    source -> levels -> mouse field (displace + boost) -> ASCII, dither or halftone -> colour
+//   PostMain  CRT curvature -> chromatic fringing -> bloom -> aperture mask -> scanlines, grain, vignette
 // Edit this file while Glyphwall runs: it recompiles on save. Compile errors go to %APPDATA%\Glyphwall\glyphwall.log.
 
 cbuffer Frame : register(b0)
@@ -17,6 +19,9 @@ cbuffer Frame : register(b0)
     float2 imageSize;    float glow;        float rippleLife;
     float  halftoneSize; float halftoneAngle; float ditherPattern; float bloom;
     float  bloomThreshold; float curvature; float chromatic;    float mask;
+    float  dt;           float trail;       float trailDecay;   float lifeReset;
+    float2 mousePrev;    float2 trailSize;
+    float2 lifeCell;     float2 lifeGrid;
     float4 ripples[16];  // xy position px, z start time, w strength
 };
 
@@ -24,6 +29,9 @@ Texture2D<float>  GlyphAtlas  : register(t0);
 Texture2D<float4> SourceImage : register(t1);
 Texture2D<float>  BlueNoise   : register(t2);  // 64x64 void-and-cluster ranks, 0..1
 Texture2D<float4> Scene       : register(t3);  // PostMain input: PSMain's output, with mips for bloom
+Texture2D<float4> Trail       : register(t4);  // xy velocity px/s, z heat 0..1
+Texture2D<float4> Life        : register(t5);  // r alive, g afterglow
+Texture2D<float4> Previous    : register(t6);  // TrailMain / LifeMain input: last frame's state
 SamplerState      LinearClamp : register(s0);
 
 static const float PI = 3.14159265;
@@ -112,6 +120,14 @@ float sceneRain(float2 p, float t)
     return saturate(smoothstep(0.12, 1.0, trail) * (0.7 + 0.3 * flicker) + headGlow);
 }
 
+// Game of Life, one board cell per glyph / dither block. Dead cells keep a fading afterglow.
+float sceneLife(float2 p)
+{
+    int2 cell = int2(clamp(floor(p / lifeCell), 0.0, lifeGrid - 1.0));
+    float2 s = Life.Load(int3(cell, 0)).rg;
+    return max(s.r, s.g * 0.55);
+}
+
 float3 palette(float v)
 {
     return 0.5 + 0.5 * cos(2.0 * PI * (v + float3(0.0, 0.10, 0.20)));
@@ -136,7 +152,10 @@ void sampleSource(float2 p, float2 block, float t, out float3 rgb, out float lum
     }
     else
     {
-        float v = scene < 0.5 ? sceneFlow(p, t) : (scene < 1.5 ? scenePlasma(p, t) : sceneRain(p, t));
+        float v = scene < 0.5 ? sceneFlow(p, t)
+                : scene < 1.5 ? scenePlasma(p, t)
+                : scene < 2.5 ? sceneRain(p, t)
+                              : sceneLife(p);
         lum = v;
         rgb = palette(v);
     }
@@ -164,6 +183,18 @@ void mouseField(float2 c, out float2 disp, out float boost, out float nearCursor
     else if (abs(mouseMode - 3.0) < 0.5) disp += float2(-dir.y, dir.x) * push * 0.8;    // vortex
 
     boost += spotlight * fall * 0.6;
+
+    if (trail > 0.0)
+    {
+        // The wake drags content along the cursor's path and lights it up, then fades.
+        float4 w = Trail.SampleLevel(LinearClamp, c / resolution, 0);
+        float2 drag = w.xy * trail * 0.02;
+        float limit = mouseRadius * 0.6;
+        float dl = length(drag);
+        disp += dl > limit ? drag * (limit / dl) : drag;
+        boost += w.z * trail * 0.45;
+        nearCursor = max(nearCursor, w.z * saturate(trail));
+    }
 
     float ringWidth = max(cellH, 8.0) * 2.5;
     [loop] for (uint i = 0; i < 16; ++i)
@@ -318,4 +349,86 @@ float4 PostMain(VSOut input) : SV_Target
     float2 v = pix / resolution - 0.5;
     col *= 1.0 - vignette * saturate(dot(v, v) * 2.2);
     return float4(saturate(col), 1.0);
+}
+
+
+// ---------------------------------------------------------------- simulations
+
+// The cursor's wake: velocity (px/s) and heat painted along the segment the cursor moved this frame. The
+// field drifts along its own velocity and fades over trailDecay seconds. Runs at 1/8 resolution.
+float4 TrailMain(VSOut input) : SV_Target
+{
+    float2 uv = input.pos.xy / trailSize;
+    float2 px = uv * resolution;
+    float4 here = Previous.SampleLevel(LinearClamp, uv, 0);
+    float4 o = Previous.SampleLevel(LinearClamp, uv - here.xy * dt * 0.35 / resolution, 0);
+    o *= exp(-dt / max(trailDecay, 0.05));
+
+    float2 ab = mouse - mousePrev;
+    float len = length(ab);
+    // A very long step is the cursor coming back onto the desktop from elsewhere, not a stroke.
+    if (mouseActive > 0.01 && len > 0.5 && len < 400.0)
+    {
+        float h = saturate(dot(px - mousePrev, ab) / (len * len));
+        float d = length(px - (mousePrev + ab * h));
+        float fall = (1.0 - smoothstep(0.0, mouseRadius * 0.4, d)) * mouseActive;
+        float2 vel = ab / max(dt, 0.001);
+        float speedPx = length(vel);
+        if (speedPx > 3000.0) vel *= 3000.0 / speedPx;
+        o.xy = lerp(o.xy, vel, fall * 0.6);
+        o.z = max(o.z, fall * saturate(speedPx / 1200.0));
+    }
+    o.z = saturate(o.z);
+    return o;
+}
+
+// One generation of Conway's Game of Life (B3/S23) on a wrapping board. The cursor sows live cells where it
+// passes, and now and then a glider drops in somewhere so the board never settles into still life for good.
+float4 LifeMain(VSOut input) : SV_Target
+{
+    int2 cell = int2(input.pos.xy);
+    int2 grid = int2(lifeGrid);
+    float seed = frac(time * 0.731);
+
+    if (lifeReset > 0.5)
+    {
+        float alive = hash21(float2(cell) * 1.13 + seed * 97.0) < 0.22 ? 1.0 : 0.0;
+        return float4(alive, alive, 0.0, 0.0);
+    }
+
+    int n = 0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+    {
+        [unroll] for (int x = -1; x <= 1; ++x)
+        {
+            if (x == 0 && y == 0) continue;
+            int2 c = (cell + int2(x, y) + grid) % grid;
+            n += Previous.Load(int3(c, 0)).r > 0.5 ? 1 : 0;
+        }
+    }
+    float2 prev = Previous.Load(int3(cell, 0)).rg;
+    bool alive = prev.r > 0.5 ? (n == 2 || n == 3) : (n == 3);
+
+    float2 centerPx = (float2(cell) + 0.5) * lifeCell;
+    float near = (1.0 - smoothstep(0.0, mouseRadius * 0.35, length(centerPx - mouse))) * mouseActive;
+    if (hash21(float2(cell) * 1.37 + seed * 57.0) < near * 0.35) alive = true;
+
+    // Glider drop: about one generation in eight, at a random spot and in a random orientation.
+    if (hash21(float2(seed * 311.0, 7.0)) < 0.125)
+    {
+        int2 site = int2(float2(hash21(float2(seed * 17.0, 1.0)), hash21(float2(seed * 23.0, 2.0))) * lifeGrid);
+        int2 local = (cell - site + grid) % grid;
+        if (local.x < 3 && local.y < 3)
+        {
+            if (hash21(float2(seed * 5.0, 3.0)) < 0.5) local.x = 2 - local.x;
+            if (hash21(float2(seed * 9.0, 4.0)) < 0.5) local.y = 2 - local.y;
+            // .X.
+            // ..X
+            // XXX
+            bool on = (local.y == 0 && local.x == 1) || (local.y == 1 && local.x == 2) || local.y == 2;
+            if (on) alive = true;
+        }
+    }
+
+    return float4(alive ? 1.0 : 0.0, alive ? 1.0 : prev.g * 0.8, 0.0, 0.0);
 }

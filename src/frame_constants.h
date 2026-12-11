@@ -39,7 +39,7 @@ struct FrameConstants {
   float speed;
 
   float sourceMode;     // 0 procedural, 1 image
-  float scene;          // 0 flow, 1 plasma, 2 rain
+  float scene;          // 0 flow, 1 plasma, 2 rain, 3 life
   float pixelScale;     // px
   float rippleCount;
 
@@ -57,10 +57,21 @@ struct FrameConstants {
   float chromatic;
   float mask;
 
+  float dt;             // seconds since the last frame
+  float trail;          // wake strength, 0 off
+  float trailDecay;     // seconds
+  float lifeReset;      // 1 when LifeMain should seed a fresh board
+
+  float mousePrev[2];   // cursor last frame, px
+  float trailSize[2];   // trail field size in texels
+
+  float lifeCell[2];    // Game of Life cell size in px
+  float lifeGrid[2];    // board size in cells
+
   float ripples[kMaxRipples][4];  // xy px, z start time, w strength
 };
 
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffers must be a multiple of 16 bytes");
-static_assert(sizeof(FrameConstants) == 192 + 16 * kMaxRipples, "layout drifted from the HLSL cbuffer");
+static_assert(sizeof(FrameConstants) == 240 + 16 * kMaxRipples, "layout drifted from the HLSL cbuffer");
 
 }  // namespace glyphwall
