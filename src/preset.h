@@ -4,7 +4,7 @@
 
 namespace glyphwall {
 
-enum class SourceType { Procedural = 0, Image = 1 };
+enum class SourceType { Procedural = 0, Image = 1, Video = 2 };
 enum class Scene { Flow = 0, Plasma = 1, Rain = 2, Life = 3 };
 enum class Effect { Ascii = 0, Dither = 1, Halftone = 2 };
 enum class DitherPattern { Bayer = 0, BlueNoise = 1 };
@@ -23,8 +23,8 @@ struct Preset {
   // source
   SourceType sourceType = SourceType::Procedural;
   Scene scene = Scene::Flow;
-  std::string imagePath;  // relative paths resolve against the preset's folder
-  float speed = 1.0f;
+  std::string imagePath;  // image or video file; relative paths resolve against the preset's folder
+  float speed = 1.0f;     // scene pace, or playback rate for videos and animated GIFs
 
   // effect
   Effect effect = Effect::Ascii;

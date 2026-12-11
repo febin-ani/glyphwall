@@ -37,7 +37,10 @@ class Renderer {
   bool HasShaders() const { return pixelShader_ != nullptr; }
 
   bool SetGlyphAtlas(const GlyphAtlas& atlas);
+  // Uploads the source image. Reuses the texture while the size stays the same, so it is cheap enough for every
+  // frame of a video or animated GIF.
   bool SetImage(const ImageData& image);
+  bool SetImage(const uint8_t* bgra, UINT width, UINT height);
   void ClearImage();
 
   // Clears the wake and reseeds the Game of Life board, e.g. when the preset changes.
@@ -79,6 +82,9 @@ class Renderer {
   Microsoft::WRL::ComPtr<ID3D11SamplerState> linearClamp_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> atlasSrv_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> imageSrv_;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> imageTexture_;
+  UINT imageWidth_ = 0;
+  UINT imageHeight_ = 0;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> blankSrv_;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> blueNoiseSrv_;
   // PSMain draws here; PostMain reads it (and its mips, for bloom) and writes the back buffer.
