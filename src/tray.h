@@ -18,7 +18,16 @@ enum TrayCommand : UINT {
   kCmdStartup,
   kCmdOpenLog,
   kCmdQuit,
-  kCmdPresetFirst = 1000,  // kCmdPresetFirst + index selects that preset
+  kCmdPresetFirst = 1000,         // + preset index: that preset on every monitor
+  kCmdMonitorPresetFirst = 2000,  // + monitor * kMaxMenuPresets + preset index: that preset on one monitor
+};
+
+constexpr UINT kMaxMenuPresets = 200;
+constexpr UINT kMaxMenuMonitors = 16;
+
+struct TrayMonitorMenu {
+  std::wstring label;  // e.g. "Monitor 2 (2560x1440): Phosphor"
+  int currentPreset = -1;
 };
 
 struct TrayMenuState {
@@ -26,7 +35,8 @@ struct TrayMenuState {
   bool mouseEnabled = true;
   bool startWithWindows = false;
   std::vector<std::wstring> presets;
-  int currentPreset = -1;
+  int currentPreset = -1;                 // checked under "Presets" when every monitor shows it
+  std::vector<TrayMonitorMenu> monitors;  // only filled when there is more than one monitor
 };
 
 class Tray {

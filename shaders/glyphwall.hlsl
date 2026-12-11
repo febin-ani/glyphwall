@@ -22,6 +22,7 @@ cbuffer Frame : register(b0)
     float  dt;           float trail;       float trailDecay;   float lifeReset;
     float2 mousePrev;    float2 trailSize;
     float2 lifeCell;     float2 lifeGrid;
+    float2 origin;       float2 targetSize;   // this surface (monitor) within the render target
     float4 ripples[16];  // xy position px, z start time, w strength
 };
 
@@ -243,7 +244,7 @@ float ditherThreshold(float2 blockId)
 
 float4 PSMain(VSOut input) : SV_Target
 {
-    float2 pix = input.pos.xy;
+    float2 pix = input.pos.xy - origin;
     float t = time * speed;
 
     bool ascii = effect < 0.5;
@@ -293,14 +294,16 @@ float4 PSMain(VSOut input) : SV_Target
 
 // ---------------------------------------------------------------- post pass
 
+// Samples this surface's part of the scene texture; never reads across into a neighbouring monitor at mip 0.
 float3 sceneAt(float2 uv, float lod)
 {
-    return Scene.SampleLevel(LinearClamp, uv, lod).rgb;
+    float2 px = clamp(uv * resolution, 0.5, resolution - 0.5);
+    return Scene.SampleLevel(LinearClamp, (origin + px) / targetSize, lod).rgb;
 }
 
 float4 PostMain(VSOut input) : SV_Target
 {
-    float2 pix = input.pos.xy;
+    float2 pix = input.pos.xy - origin;
     float2 uv = pix / resolution;
 
     // CRT barrel: bend the picture so the edges bow outwards, and fade to the background past the rim.

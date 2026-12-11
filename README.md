@@ -11,7 +11,8 @@ ASCII art, ordered dither and film grain on the GPU, and reacts to your mouse.
 
 ## What works
 
-- Draws behind the desktop icons (WorkerW embedding, classic and 24H2 layouts), across all monitors.
+- Draws behind the desktop icons (WorkerW embedding, classic and 24H2 layouts), across all monitors, with a
+  different preset on each monitor if you like. Glyph sizes follow each monitor's own DPI.
 - Effects: ASCII with any monospace font and any charset; one-bit dither with a 4x4 Bayer or blue-noise
   pattern; halftone dots on a rotatable screen; contrast, gamma, invert.
 - Colour: mono (foreground and background) or source colour.
@@ -69,8 +70,9 @@ Run `glyphwall.exe`. It lives in the notification area; right-click (or left-cli
 | Action | How |
 | --- | --- |
 | Pause or resume | Win+Alt+W, or the tray menu |
-| Switch preset | Tray, then Presets or Next preset |
-| Edit the current preset | Tray, then Edit current preset (opens Notepad; saving applies it) |
+| Switch preset | Tray, then Presets or Next preset (all monitors) |
+| Give one monitor its own preset | Tray, then the monitor's own submenu (shown with two or more monitors) |
+| Edit the current preset | Tray, then Edit current preset (opens Notepad on the preset of the monitor you opened the menu on; saving applies it) |
 | Turn mouse reactions off | Tray, then React to mouse |
 | Start at login | Tray, then Start with Windows |
 | See errors | Tray, then Open log (`%APPDATA%\Glyphwall\glyphwall.log`) |
@@ -120,12 +122,18 @@ Blue noise is the stand-in for error-diffusion dithering: true error diffusion i
 shader, so Glyphwall thresholds against a 64x64 void-and-cluster blue-noise map (built at startup), which gives
 the same organic, crosshatch-free grain.
 
+Your choices are kept in `%APPDATA%\Glyphwall\state.json`: `preset` for every monitor, and `monitors` mapping a
+monitor's device name (such as `\\.\DISPLAY2`) to its own preset. A monitor whose preset was deleted falls back
+to the default.
+
 ## How it works
 
 ```
 glyphwall.exe (one process, one thread)
 ├─ DesktopHost    sends 0x052C to Progman, parents the render window behind the icon view
-├─ Renderer       Direct3D 11, flip-model swap chain, full-screen pixel shader passes
+├─ Surfaces       one per monitor: its own preset, glyph atlas at its DPI, media and simulation state
+├─ Renderer       Direct3D 11, one flip-model swap chain over the virtual screen; each surface draws into its
+│                 own viewport
 │   └─ shaders/glyphwall.hlsl   TrailMain: cursor wake, 1/8-res velocity + heat field (ping-pong)
 │                               LifeMain:  one Game of Life generation per step (ping-pong)
 │                               PSMain:   source → levels → mouse field → ASCII/dither/halftone → colour
@@ -147,16 +155,20 @@ hook is installed. The wallpaper window is disabled and returns `HTTRANSPARENT`,
 | --- | --- |
 | MinGW-w64 cross-compile, `-Wall -Wextra` | Builds with no warnings; imports only system DLLs |
 | HLSL syntax (DXC) | Both entry points compile |
-| Unit tests (JSON reader, preset parsing, blue noise, GIF timing, bundled presets) | 100 checks pass |
+| Unit tests (JSON reader, preset parsing, blue noise, GIF timing, state file, bundled presets) | 113 checks pass |
 | MinGW-w64 native build on Windows (WinLibs GCC 16) | Builds with no warnings |
 | MSVC build | Runs in CI on push (`.github/workflows/build.yml`) |
 | Running on Windows 11 24H2 (AMD Radeon iGPU, 1536x864) | Draws behind the icons; Phosphor, CRT terminal, Halftone press, Blue noise, Game of Life and Ink trail checked by screenshot; a test GIF (partial frames, transparency, disposal) and a test H.264 MP4 play and loop correctly; mouse repel and spotlight respond; about 23-27% of the iGPU at 60 fps, under 1% CPU |
-| Running on Windows 10, multiple monitors, high DPI | Not yet done |
+| Per-monitor presets | Checked on one screen split into three surfaces with `GLYPHWALL_SPLIT_MONITORS=3` (Phosphor, CRT terminal and Game of Life side by side) |
+| Running on Windows 10, real multiple monitors, mixed DPI | Not yet done |
 
 ## Roadmap
 
 Done: halftone, blue-noise dither, CRT and bloom; the cursor wake and the Game of Life scene; video and animated
-GIF sources. Next: per-monitor presets, and a native settings window opened from the tray.
+GIF sources; per-monitor presets. Next: a native settings window opened from the tray.
+
+To try the per-monitor code on a single screen, start Glyphwall with the environment variable
+`GLYPHWALL_SPLIT_MONITORS` set to 2, 3 or 4: each monitor is split into that many side-by-side surfaces.
 
 ## Licence
 
