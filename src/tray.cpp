@@ -3,6 +3,8 @@
 
 #include "tray.h"
 
+#include <commctrl.h>
+
 #include <cwchar>
 
 namespace glyphwall {
@@ -15,7 +17,10 @@ bool Tray::Add(HWND owner) {
   data_.uID = 1;
   data_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
   data_.uCallbackMessage = kTrayMessage;
-  data_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+  // The app's own icon at the tray's size, falling back to the generic one.
+  HICON icon = nullptr;
+  LoadIconMetric(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), LIM_SMALL, &icon);
+  data_.hIcon = icon ? icon : LoadIconW(nullptr, IDI_APPLICATION);
   wcsncpy_s(data_.szTip, L"Glyphwall", _TRUNCATE);
   added_ = Shell_NotifyIconW(NIM_ADD, &data_) != FALSE;
   if (added_) {

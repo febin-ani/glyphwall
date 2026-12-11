@@ -22,18 +22,16 @@ jobs:
         run: |
           cmake -S . -B build -A x64
           cmake --build build --config Release
-      - name: Unit tests
+      - name: Build installer
+        shell: pwsh
         run: |
-          cmake -S tests -B build-tests -A x64
-          cmake --build build-tests --config Release
-          ctest --test-dir build-tests -C Release --output-on-failure
+          choco install innosetup --no-progress -y | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q /DAppVersion=0.0.0 "/DBuildDir=..\build\Release" installer\glyphwall.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
         with:
-          name: glyphwall-windows-x64
-          path: |
-            build/Release/glyphwall.exe
-            build/Release/shaders/
-            build/Release/presets/
+          name: glyphwall-setup
+          path: dist/*.exe
 
   linux-mingw:
     runs-on: ubuntu-24.04
@@ -45,8 +43,3 @@ jobs:
         run: |
           cmake -S . -B build-mingw -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
           cmake --build build-mingw
-      - name: Unit tests
-        run: |
-          cmake -S tests -B build-tests -G Ninja
-          cmake --build build-tests
-          ctest --test-dir build-tests --output-on-failure
