@@ -120,6 +120,29 @@ std::wstring StripExtension(const std::wstring& file) {
   return file.size() > 6 ? file.substr(0, file.size() - 6) : file;  // ".glyph"
 }
 
+// What menus show for each preset file: the preset's own name, so the bundled "12-neon-gradient.glyph" reads as
+// "Neon gradient". When two presets share a name, the ones whose file is named differently get the file in
+// brackets, so every entry stays distinct.
+std::vector<std::wstring> PresetLabels(const std::wstring& dir, const std::vector<std::wstring>& files) {
+  std::vector<std::wstring> labels;
+  for (const std::wstring& f : files) {
+    std::wstring label = StripExtension(f);
+    std::string text, error;
+    Preset preset;
+    if (ReadFileBytes(dir + L"\\" + f, &text) && ParsePreset(text, &preset, &error) && !preset.name.empty()) {
+      label = FromUtf8(preset.name);
+    }
+    labels.push_back(label);
+  }
+  for (size_t i = 0; i < labels.size(); ++i) {
+    bool shared = false;
+    for (size_t j = 0; j < labels.size(); ++j) shared |= j != i && _wcsicmp(labels[i].c_str(), labels[j].c_str()) == 0;
+    std::wstring stem = StripExtension(files[i]);
+    if (shared && _wcsicmp(stem.c_str(), labels[i].c_str()) != 0) labels[i] += L" (" + stem + L")";
+  }
+  return labels;
+}
+
 void OpenWithNotepad(const std::wstring& path) {
   ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + path + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
 }
@@ -274,7 +297,10 @@ void App::SeedPresets() {
   }
 }
 
-void App::RefreshPresetList() { presetFiles_ = ListFiles(PresetDir(), L"*.glyph"); }
+void App::RefreshPresetList() {
+  presetFiles_ = ListFiles(PresetDir(), L"*.glyph");
+  presetLabels_ = PresetLabels(PresetDir(), presetFiles_);
+}
 
 std::vector<std::string> App::PresetNamesUtf8() const {
   std::vector<std::string> names;
@@ -384,6 +410,8 @@ std::vector<std::wstring> App::SettingsPresetFiles() {
   RefreshPresetList();
   return presetFiles_;
 }
+
+std::vector<std::wstring> App::SettingsPresetLabels() { return presetLabels_; }
 
 std::vector<std::wstring> App::SettingsMonitorLabels() {
   std::vector<std::wstring> labels;
@@ -781,7 +809,7 @@ void App::ShowTrayMenu() {
   state.paused = userPaused_;
   state.mouseEnabled = state_.mouse;
   state.startWithWindows = IsStartupEnabled();
-  for (const std::wstring& f : presetFiles_) state.presets.push_back(StripExtension(f));
+  state.presets = presetLabels_;
   auto indexOf = [&](const std::wstring& file) {
     for (size_t i = 0; i < presetFiles_.size(); ++i) {
       if (_wcsicmp(presetFiles_[i].c_str(), file.c_str()) == 0) return static_cast<int>(i);

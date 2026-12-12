@@ -17,6 +17,7 @@ class SettingsHost {
  public:
   virtual ~SettingsHost() = default;
   virtual std::vector<std::wstring> SettingsPresetFiles() = 0;     // file names in the presets folder, re-read
+  virtual std::vector<std::wstring> SettingsPresetLabels() = 0;    // display names, one per file above
   virtual std::vector<std::wstring> SettingsMonitorLabels() = 0;   // one per monitor
   virtual std::wstring SettingsPresetFileFor(int monitor) = 0;
   // Shows `file` on that monitor (on every monitor when there is only one).
