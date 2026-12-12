@@ -99,7 +99,7 @@ you're back on the desktop.
 **Something looks wrong.** Please [open an issue](https://github.com/febin-ani/glyphwall/issues/new/choose) and say
 which Windows version and graphics card you have.
 
-> Glyphwall is still early (version 0.2). It's been used on Windows 11; Windows 10 and some multi-monitor setups
+> Glyphwall is still early (version 0.3). It's been used on Windows 11; Windows 10 and some multi-monitor setups
 > haven't had much testing yet.
 
 ## Licence
