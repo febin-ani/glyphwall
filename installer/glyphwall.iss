@@ -1,5 +1,5 @@
 ; Glyphwall installer (Inno Setup 6).
-; Build:  ISCC.exe /DAppVersion=0.2.0 /DBuildDir=..\build\Release installer\glyphwall.iss
+; Build:  ISCC.exe /DAppVersion=0.3.0 /DBuildDir=..\build\Release installer\glyphwall.iss
 ; BuildDir must hold glyphwall.exe with its shaders\ and presets\ folders, as the CMake build leaves them.
 
 #ifndef AppVersion
