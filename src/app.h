@@ -98,6 +98,7 @@ class App : private SettingsHost {
 
   // SettingsHost
   std::vector<std::wstring> SettingsPresetFiles() override;
+  std::vector<std::wstring> SettingsPresetLabels() override;
   std::vector<std::wstring> SettingsMonitorLabels() override;
   std::wstring SettingsPresetFileFor(int monitor) override;
   void SettingsChoosePreset(int monitor, const std::wstring& file) override;
@@ -122,6 +123,7 @@ class App : private SettingsHost {
 
   AppState state_;
   std::vector<std::wstring> presetFiles_;
+  std::vector<std::wstring> presetLabels_;  // what menus show for each file, from its "name"
   std::vector<Surface> surfaces_;
   bool mediaStarted_ = false;  // Media Foundation is up
 

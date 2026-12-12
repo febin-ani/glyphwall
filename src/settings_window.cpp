@@ -1240,9 +1240,11 @@ void SettingsWindow::FillHeader() {
   }
 
   files_ = host_->SettingsPresetFiles();
+  std::vector<std::wstring> labels = host_->SettingsPresetLabels();
   SendMessageW(presetCombo_, CB_RESETCONTENT, 0, 0);
-  for (const std::wstring& f : files_) {
-    SendMessageW(presetCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(StripExtension(f).c_str()));
+  for (size_t i = 0; i < files_.size(); ++i) {
+    std::wstring label = i < labels.size() ? labels[i] : StripExtension(files_[i]);
+    SendMessageW(presetCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
   }
   int current = -1;
   for (size_t i = 0; i < files_.size(); ++i) {
