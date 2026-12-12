@@ -37,9 +37,10 @@ code-signed yet. Click **More info**, then **Run anyway**.
 
 ## Using it
 
-Glyphwall lives in the notification area next to the clock. Click its **@** icon for the menu.
+Glyphwall lives in the notification area next to the clock. Click its **GW** icon for the menu.
 
-- **Settings** opens the settings window, where every change shows on your desktop as you make it.
+- **Settings** opens the settings window, where every change shows on your desktop as you make it. On Windows 11
+  (22H2 or later), the **Glass** switch at the bottom of its sidebar gives the window a frosted see-through backdrop.
 - **Presets** switches between the built-in looks, and **Next preset** cycles through them.
 - **Win + Alt + W** pauses and resumes the wallpaper at any time.
 - **React to mouse** turns the cursor effects on or off.
